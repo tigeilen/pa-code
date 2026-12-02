@@ -22,8 +22,9 @@ export class CAMLoginPanel {
                         const authConfig = vscode.workspace.getConfiguration('pa-code.auth');
                         const usePrivate = authConfig.get<boolean>('privateBrowserWindow', false);
                         const browserExecutablePath = authConfig.get<string>('browserExecutablePath', '');
-                        this.log(`Starting browser authentication (${browser || 'auto'})${usePrivate ? ' [private window]' : ''}...`);
-                        const passport = await CamAuthenticator.loginAndGetPassport(this.targetUrl, (msg) => this.log(msg), browser, usePrivate, browserExecutablePath);
+                        const ignoreCertificateErrors = authConfig.get<boolean>('ignoreCertificateErrors', false);
+                        this.log(`Starting browser authentication (${browser || 'auto'})${usePrivate ? ' [private window]' : ''}${ignoreCertificateErrors ? ' [certificate errors ignored]' : ''}...`);
+                        const passport = await CamAuthenticator.loginAndGetPassport(this.targetUrl, (msg) => this.log(msg), browser, usePrivate, browserExecutablePath, ignoreCertificateErrors);
                         if (passport) {
                             this.onAuthenticated(passport);
                             this.dispose();

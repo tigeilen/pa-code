@@ -100,13 +100,25 @@ export function resolveBrowserExecutable(
     return '';
 }
 
+export function buildBrowserLaunchArgs(appUrl: string, usePrivate: boolean, ignoreCertificateErrors: boolean, isEdge: boolean): string[] {
+    const privateArg = isEdge ? '--inprivate' : '--incognito';
+    return [
+        '--window-size=900,700',
+        '--no-first-run',
+        '--no-default-browser-check',
+        ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
+        ...(usePrivate ? [privateArg] : []),
+        '--app=' + appUrl
+    ];
+}
+
 export class CamAuthenticator {
 
     private static isEdge(exePath: string): boolean {
         return exePath.toLowerCase().includes('edge') || exePath.toLowerCase().includes('msedge');
     }
 
-    public static async loginAndGetPassport(cognosLoginUrl: string, onLog?: (text: string) => void, preferredBrowser?: BrowserPreference, usePrivate?: boolean, configuredBrowserPath?: string): Promise<string | null> {
+    public static async loginAndGetPassport(cognosLoginUrl: string, onLog?: (text: string) => void, preferredBrowser?: BrowserPreference, usePrivate?: boolean, configuredBrowserPath?: string, ignoreCertificateErrors: boolean = false): Promise<string | null> {
         let browser: puppeteer.Browser | null = null;
 
         try {
@@ -116,26 +128,19 @@ export class CamAuthenticator {
             }
             const isEdge = this.isEdge(exePath);
             if (onLog) {
-                onLog(`[Auth] Launching ${isEdge ? 'Edge' : 'Chrome'}${usePrivate ? ' (private window)' : ''}: ${exePath}`);
+                onLog(`[Auth] Launching ${isEdge ? 'Edge' : 'Chrome'}${usePrivate ? ' (private window)' : ''}${ignoreCertificateErrors ? ' (certificate errors ignored)' : ''}: ${exePath}`);
             }
 
             if (isEdge) {
                 // Edge requires spawn+connect approach because Edge's Startup Boost
                 // intercepts puppeteer.launch() and exits the process (Code: 0).
-                browser = await this.launchEdge(exePath, cognosLoginUrl, onLog, usePrivate);
+                browser = await this.launchEdge(exePath, cognosLoginUrl, onLog, usePrivate, ignoreCertificateErrors);
             } else {
                 browser = await puppeteer.launch({
                     executablePath: exePath,
                     headless: false,
                     defaultViewport: null,
-                    args: [
-                        '--window-size=900,700',
-                        '--no-first-run',
-                        '--no-default-browser-check',
-                        '--ignore-certificate-errors',
-                        ...(usePrivate ? ['--incognito'] : []),
-                        '--app=' + cognosLoginUrl
-                    ]
+                    args: buildBrowserLaunchArgs(cognosLoginUrl, !!usePrivate, ignoreCertificateErrors, false)
                 });
             }
 
@@ -218,7 +223,7 @@ export class CamAuthenticator {
     /**
      * Launch Edge via spawn + puppeteer.connect() to bypass Startup Boost interference.
      */
-    private static async launchEdge(exePath: string, url: string, onLog?: (text: string) => void, usePrivate?: boolean): Promise<puppeteer.Browser> {
+    private static async launchEdge(exePath: string, url: string, onLog?: (text: string) => void, usePrivate?: boolean, ignoreCertificateErrors: boolean = false): Promise<puppeteer.Browser> {
         const { spawn } = require('child_process');
         const userDataDir = path.join(os.tmpdir(), 'pa-code-edge-profile');
         const debugPort = 9222 + Math.floor(Math.random() * 777);
@@ -234,7 +239,7 @@ export class CamAuthenticator {
             '--window-size=900,700',
             '--no-first-run',
             '--no-default-browser-check',
-            '--ignore-certificate-errors',
+            ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
             '--disable-features=msEdgeRedirect,msEdgeDiscoverBar,msEdgeSidebarV2,msEdgeShoppingAssist,msEdgeStartupBoost',
             ...(usePrivate ? ['--inprivate'] : []),
             url

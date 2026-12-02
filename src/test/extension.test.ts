@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { MDXGenerator, ViewConfig, SubsetConfig } from '../MDXGenerator';
-import { resolveBrowserExecutable } from '../CamAuthenticator';
+import { resolveBrowserExecutable, buildBrowserLaunchArgs } from '../CamAuthenticator';
 import { objectExistsWithVisibility } from '../SaveObjectHelpers';
 import { ProcessParser } from '../processParser';
 import { ProcessCodeLensProvider } from '../ProcessCodeLensProvider';
@@ -73,6 +73,19 @@ suite('CAM browser executable resolution', () => {
 			exists: existing('/usr/bin/chromium')
 		});
 		assert.strictEqual(result, '/usr/bin/chromium');
+	});
+});
+
+suite('CAM certificate handling', () => {
+	test('secure default does not ignore certificate errors', () => {
+		const args = buildBrowserLaunchArgs('https://cam.example.com', false, false, false);
+		assert.strictEqual(args.includes('--ignore-certificate-errors'), false);
+	});
+
+	test('explicit opt-in re-enables certificate error bypass', () => {
+		const args = buildBrowserLaunchArgs('https://cam.example.com', true, true, false);
+		assert.strictEqual(args.includes('--ignore-certificate-errors'), true);
+		assert.strictEqual(args.includes('--incognito'), true);
 	});
 });
 

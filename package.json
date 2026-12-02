@@ -867,6 +867,11 @@
           "scope": "machine",
           "description": "Optional absolute path to the Chromium-based browser executable used for CAM Browser SSO. Leave empty to detect Chrome, Chromium, Brave, or Edge automatically. Set this when the browser is installed in a non-standard location, for example through a custom Linux package."
         },
+        "pa-code.auth.ignoreCertificateErrors": {
+          "type": "boolean",
+          "default": false,
+          "description": "For CAM Browser SSO, ignore TLS certificate errors in the login browser. Off by default for security. Enable only for trusted test or self-signed environments that require it."
+        },
         "pa-code.delight.celebrateProcessSuccess": {
           "type": "boolean",
           "default": false,
