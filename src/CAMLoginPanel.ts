@@ -19,9 +19,11 @@ export class CAMLoginPanel {
                 switch (message.command) {
                     case 'startLogin':
                         const browser = message.browser as 'edge' | 'chrome' | undefined;
-                        const usePrivate = vscode.workspace.getConfiguration('pa-code').get<boolean>('auth.privateBrowserWindow', false);
+                        const authConfig = vscode.workspace.getConfiguration('pa-code.auth');
+                        const usePrivate = authConfig.get<boolean>('privateBrowserWindow', false);
+                        const browserExecutablePath = authConfig.get<string>('browserExecutablePath', '');
                         this.log(`Starting browser authentication (${browser || 'auto'})${usePrivate ? ' [private window]' : ''}...`);
-                        const passport = await CamAuthenticator.loginAndGetPassport(this.targetUrl, (msg) => this.log(msg), browser, usePrivate);
+                        const passport = await CamAuthenticator.loginAndGetPassport(this.targetUrl, (msg) => this.log(msg), browser, usePrivate, browserExecutablePath);
                         if (passport) {
                             this.onAuthenticated(passport);
                             this.dispose();

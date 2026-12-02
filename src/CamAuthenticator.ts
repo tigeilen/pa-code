@@ -4,90 +4,120 @@ import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 
+type BrowserPreference = 'edge' | 'chrome';
+
+export interface BrowserResolutionOptions {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    exists?: (candidate: string) => boolean;
+}
+
+function findExisting(candidates: string[], exists: (candidate: string) => boolean): string {
+    return candidates.find(candidate => candidate && exists(candidate)) || '';
+}
+
+function pathCandidates(commands: string[], platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+    const pathValue = env.PATH || env.Path || env.path || '';
+    const separator = platform === 'win32' ? ';' : ':';
+    const pathApi = platform === 'win32' ? path.win32 : path.posix;
+    return pathValue
+        .split(separator)
+        .map(entry => entry.trim())
+        .filter(Boolean)
+        .flatMap(entry => commands.map(command => pathApi.join(entry, command)));
+}
+
+function browserCandidates(browser: BrowserPreference, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+    if (platform === 'win32') {
+        const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter((root): root is string => !!root);
+        const relativePaths = browser === 'edge'
+            ? ['Microsoft\\Edge\\Application\\msedge.exe']
+            : [
+                'Google\\Chrome\\Application\\chrome.exe',
+                'Chromium\\Application\\chrome.exe',
+                'BraveSoftware\\Brave-Browser\\Application\\brave.exe'
+            ];
+        const commands = browser === 'edge' ? ['msedge.exe'] : ['chrome.exe', 'chromium.exe', 'brave.exe'];
+        return [
+            ...roots.flatMap(root => relativePaths.map(relativePath => path.win32.join(root, relativePath))),
+            ...pathCandidates(commands, platform, env)
+        ];
+    }
+
+    if (platform === 'darwin') {
+        const applications = browser === 'edge'
+            ? ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+            : [
+                '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+                '/Applications/Chromium.app/Contents/MacOS/Chromium',
+                '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'
+            ];
+        const commands = browser === 'edge'
+            ? ['microsoft-edge']
+            : ['google-chrome', 'google-chrome-stable', 'chromium', 'brave-browser'];
+        return [...applications, ...pathCandidates(commands, platform, env)];
+    }
+
+    const commands = browser === 'edge'
+        ? ['microsoft-edge', 'microsoft-edge-stable', 'microsoft-edge-beta', 'microsoft-edge-dev']
+        : ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'brave-browser', 'brave-browser-stable'];
+    return [
+        ...commands.map(command => `/usr/bin/${command}`),
+        ...commands.map(command => `/usr/local/bin/${command}`),
+        ...pathCandidates(commands, platform, env)
+    ];
+}
+
+export function resolveBrowserExecutable(
+    preferred?: BrowserPreference,
+    configuredPath?: string,
+    options: BrowserResolutionOptions = {}
+): string {
+    const platform = options.platform || os.platform();
+    const env = options.env || process.env;
+    const exists = options.exists || fs.existsSync;
+    const explicitPath = configuredPath?.trim().replace(/^"(.*)"$/, '$1') || '';
+
+    if (explicitPath) {
+        if (!exists(explicitPath)) {
+            throw new Error(`Configured browser executable does not exist: ${explicitPath}. Check 'pa-code.auth.browserExecutablePath'.`);
+        }
+        return explicitPath;
+    }
+
+    const order: BrowserPreference[] = preferred === 'chrome'
+        ? ['chrome', 'edge']
+        : preferred === 'edge'
+            ? ['edge', 'chrome']
+            : ['edge', 'chrome'];
+
+    for (const browser of order) {
+        const executable = findExisting(browserCandidates(browser, platform, env), exists);
+        if (executable) {
+            return executable;
+        }
+    }
+    return '';
+}
+
 export class CamAuthenticator {
-
-    /**
-     * Attempts to find Chrome on the system.
-     */
-    private static getChromePath(): string {
-        const platform = os.platform();
-        if (platform === 'win32') {
-            const paths = [
-                'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-                'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-                process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe` : ''
-            ].filter(p => p !== '');
-            for (const p of paths) {
-                if (fs.existsSync(p)) return p;
-            }
-        } else if (platform === 'darwin') {
-            const p = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-            if (fs.existsSync(p)) return p;
-        } else {
-            const p = '/usr/bin/google-chrome';
-            if (fs.existsSync(p)) return p;
-        }
-        return '';
-    }
-
-    /**
-     * Attempts to find Edge on the system.
-     */
-    private static getEdgePath(): string {
-        const platform = os.platform();
-        if (platform === 'win32') {
-            const paths = [
-                'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-                'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-                process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}\\Microsoft\\Edge\\Application\\msedge.exe` : ''
-            ].filter(p => p !== '');
-            for (const p of paths) {
-                if (fs.existsSync(p)) return p;
-            }
-            return 'msedge.exe';
-        } else if (platform === 'darwin') {
-            const p = '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
-            if (fs.existsSync(p)) return p;
-        } else {
-            const p = '/usr/bin/microsoft-edge';
-            if (fs.existsSync(p)) return p;
-        }
-        return '';
-    }
-
-    /**
-     * Resolves the browser executable path based on preference.
-     */
-    private static getExecutablePath(preferred?: 'edge' | 'chrome'): string {
-        if (preferred === 'chrome') {
-            const chromePath = this.getChromePath();
-            if (chromePath) return chromePath;
-            // Fallback to Edge if Chrome not found
-            return this.getEdgePath();
-        }
-        if (preferred === 'edge') {
-            const edgePath = this.getEdgePath();
-            if (edgePath) return edgePath;
-            // Fallback to Chrome if Edge not found
-            return this.getChromePath();
-        }
-        // Auto: try Edge first, then Chrome
-        return this.getEdgePath() || this.getChromePath() || '';
-    }
 
     private static isEdge(exePath: string): boolean {
         return exePath.toLowerCase().includes('edge') || exePath.toLowerCase().includes('msedge');
     }
 
-    public static async loginAndGetPassport(cognosLoginUrl: string, onLog?: (text: string) => void, preferredBrowser?: 'edge' | 'chrome', usePrivate?: boolean): Promise<string | null> {
+    public static async loginAndGetPassport(cognosLoginUrl: string, onLog?: (text: string) => void, preferredBrowser?: BrowserPreference, usePrivate?: boolean, configuredBrowserPath?: string): Promise<string | null> {
         let browser: puppeteer.Browser | null = null;
-        const exePath = this.getExecutablePath(preferredBrowser);
-        const isEdge = this.isEdge(exePath);
-
-        if (!exePath && onLog) onLog('[Error] Could not find a Chromium-based browser (Edge/Chrome).');
 
         try {
-            if (onLog) onLog(`[Auth] Launching ${isEdge ? 'Edge' : 'Chrome'}${usePrivate ? ' (private window)' : ''}: ${exePath}`);
+            const exePath = resolveBrowserExecutable(preferredBrowser, configuredBrowserPath);
+            if (!exePath) {
+                throw new Error("Could not find a Chromium-based browser. Install Chrome, Chromium, Brave, or Edge, or set 'pa-code.auth.browserExecutablePath'.");
+            }
+            const isEdge = this.isEdge(exePath);
+            if (onLog) {
+                onLog(`[Auth] Launching ${isEdge ? 'Edge' : 'Chrome'}${usePrivate ? ' (private window)' : ''}: ${exePath}`);
+            }
 
             if (isEdge) {
                 // Edge requires spawn+connect approach because Edge's Startup Boost

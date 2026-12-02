@@ -4,6 +4,11 @@ All notable changes to the "pa-code" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [Unreleased]
+
+### Fixes
+- **CAM Browser SSO now finds Chromium-based browsers on Linux** (#17). Chrome Stable, Chromium, Brave and Edge are detected at common locations and through `PATH`; a new `pa-code.auth.browserExecutablePath` setting supports custom installations and reports invalid configured paths clearly.
+
 ## [3.9.1] - 2026-11-26
 
 ### Fixes

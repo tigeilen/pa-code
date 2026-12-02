@@ -861,6 +861,12 @@
           "default": false,
           "description": "For CAM Browser SSO: open the login browser in a private/incognito window (Chrome --incognito / Edge --inprivate). Useful to bypass an existing SSO session and sign in as a different account (e.g. an admin on a production instance), instead of being auto-logged-in with your saved credentials."
         },
+        "pa-code.auth.browserExecutablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to the Chromium-based browser executable used for CAM Browser SSO. Leave empty to detect Chrome, Chromium, Brave, or Edge automatically. Set this when the browser is installed in a non-standard location, for example through a custom Linux package."
+        },
         "pa-code.delight.celebrateProcessSuccess": {
           "type": "boolean",
           "default": false,
