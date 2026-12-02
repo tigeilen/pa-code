@@ -9,6 +9,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 ### Fixes
 - **CAM Browser SSO now finds Chromium-based browsers on Linux** (#17). Chrome Stable, Chromium, Brave and Edge are detected at common locations and through `PATH`; a new `pa-code.auth.browserExecutablePath` setting supports custom installations and reports invalid configured paths clearly.
 - **Views and subsets now use consistent save flows** (#18). Both editors collect the name and Public/Private choice in one dialog and ask before overwriting an existing object in the selected visibility; public and private objects with the same name remain independent.
+- **TI sections show their TM1 line count above each `#SECTION` marker** (#19). The new CodeLens displays entries such as `Data · 24 TM1 lines · Go to line`; clicking it opens the existing line prompt directly for that section, while the status-bar tracker and VS Code's absolute line numbers remain unchanged.
 
 ## [3.9.1] - 2026-11-26
 

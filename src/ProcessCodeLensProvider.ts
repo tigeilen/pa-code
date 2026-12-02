@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { ProcessParser } from './processParser';
 
 export class ProcessCodeLensProvider implements vscode.CodeLensProvider {
     private onDidChangeCodeLensesEmitter: vscode.EventEmitter<void> = new vscode.EventEmitter<void>();
@@ -9,6 +10,17 @@ export class ProcessCodeLensProvider implements vscode.CodeLensProvider {
 
     public provideCodeLenses(document: vscode.TextDocument, token: vscode.CancellationToken): vscode.CodeLens[] | Thenable<vscode.CodeLens[]> {
         const lenses: vscode.CodeLens[] = [];
+
+        for (const section of ProcessParser.getSectionSummaries(document.getText())) {
+            const range = new vscode.Range(section.headerLine, 0, section.headerLine, 0);
+            const lineLabel = section.lineCount === 1 ? 'TM1 line' : 'TM1 lines';
+            lenses.push(new vscode.CodeLens(range, {
+                title: `${section.name} · ${section.lineCount} ${lineLabel} · Go to line`,
+                tooltip: `Go to a section-relative line in ${section.name}`,
+                command: 'pa-code.gotoTM1Line',
+                arguments: [section.name]
+            }));
+        }
 
         // Ensure we are in a workspace folder
         const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);

@@ -2493,7 +2493,7 @@ export function activate(context: vscode.ExtensionContext) {
     updateTM1StatusBar(vscode.window.activeTextEditor);
 
     // --- COMMAND: GO TO TM1 LINE ---
-    let gotoTM1LineCmd = vscode.commands.registerCommand('pa-code.gotoTM1Line', async () => {
+    let gotoTM1LineCmd = vscode.commands.registerCommand('pa-code.gotoTM1Line', async (requestedSection?: string) => {
         const editor = vscode.window.activeTextEditor;
         if (!editor || !editor.document.fileName.endsWith('.ti')) {
             vscode.window.showWarningMessage('Please open a .ti file first.');
@@ -2501,58 +2501,47 @@ export function activate(context: vscode.ExtensionContext) {
         }
 
         const doc = editor.document;
-
-        // Find all sections and their line numbers (including #JSON_PROPERTIES as a boundary)
-        const sections: { name: string; startLine: number; nextSectionLine: number }[] = [];
-        for (let i = 0; i < doc.lineCount; i++) {
-            const lineText = doc.lineAt(i).text.trim();
-            const sectionMatch = lineText.match(/^#SECTION\s+(\w+)/i);
-            const jsonMatch = lineText.match(/^#JSON_PROPERTIES/i);
-            if (sectionMatch) {
-                sections.push({ name: sectionMatch[1], startLine: i, nextSectionLine: doc.lineCount });
-            } else if (jsonMatch) {
-                // Use JSON_PROPERTIES as a boundary to cap the last real section, but don't add it as a navigable section
-                if (sections.length > 0) {
-                    sections[sections.length - 1].nextSectionLine = i;
-                }
-            }
-        }
-        // Fill in the nextSectionLine
-        for (let i = 0; i < sections.length - 1; i++) {
-            sections[i].nextSectionLine = sections[i + 1].startLine;
-        }
+        const content = doc.getText();
+        const sections = ProcessParser.getSectionSummaries(content);
+        const offsets = ProcessParser.getSectionOffsets(content);
 
         if (sections.length === 0) {
             vscode.window.showWarningMessage('No #SECTION markers found in this file.');
             return;
         }
 
-        // Let user pick section
-        const sectionPick = await vscode.window.showQuickPick(
-            sections.map(s => s.name),
-            { placeHolder: 'Select TM1 procedure section' }
-        );
+        const requestedMatch = requestedSection
+            ? sections.find(section => section.name.toLowerCase() === requestedSection.toLowerCase())
+            : undefined;
+        const sectionPick = requestedMatch?.name || await vscode.window.showQuickPick(
+            sections.map(section => section.name),
+            { placeHolder: 'Select TM1 procedure section' });
         if (!sectionPick) return;
 
-        const section = sections.find(s => s.name === sectionPick)!;
-        const codeStart = findCodeStartLine(doc, section.startLine);
-        const maxLine = section.nextSectionLine - codeStart;
+        const section = sections.find(candidate => candidate.name === sectionPick)!;
+        if (section.lineCount === 0) {
+            vscode.window.showInformationMessage(`${section.name} has no TM1 code lines.`);
+            return;
+        }
 
         // Let user enter the TM1 line number
         const lineInput = await vscode.window.showInputBox({
-            prompt: `Go to line in ${sectionPick} (1–${maxLine})`,
+            prompt: `Go to line in ${sectionPick} (1–${section.lineCount})`,
             placeHolder: 'e.g. 21',
             validateInput: val => {
                 const n = parseInt(val, 10);
-                if (isNaN(n) || n < 1 || n > maxLine) return `Enter a number between 1 and ${maxLine}`;
+                if (isNaN(n) || n < 1 || n > section.lineCount) return `Enter a number between 1 and ${section.lineCount}`;
                 return null;
             }
         });
         if (!lineInput) return;
 
-        // Calculate the absolute line in the file (0-based)
         const tm1Line = parseInt(lineInput, 10);
-        const absoluteLine = codeStart + tm1Line - 1; // TM1 line 1 = first code line after skipping blank lines
+        const absoluteLine = ProcessParser.tm1LineToFileLine(section.name, tm1Line, offsets);
+        if (absoluteLine < 0) {
+            vscode.window.showErrorMessage(`Could not locate ${section.name} line ${tm1Line}.`);
+            return;
+        }
 
         const targetPosition = new vscode.Position(absoluteLine, 0);
         editor.selection = new vscode.Selection(targetPosition, targetPosition);

@@ -22,6 +22,12 @@ export interface SectionOffsets {
     Epilog?: SectionOffset;
 }
 
+export interface SectionSummary {
+    name: keyof SectionOffsets;
+    headerLine: number;
+    lineCount: number;
+}
+
 export class ProcessParser {
     
     static parseFileContent(content: string): ProcessCode {
@@ -112,6 +118,33 @@ export class ProcessParser {
         }
 
         return offsets;
+    }
+
+    /**
+     * Return each process section's header position and server-side line count.
+     * The structural blank line that separates sections in a .ti file is not
+     * part of the code sent to TM1 and is therefore excluded.
+     */
+    static getSectionSummaries(content: string): SectionSummary[] {
+        const lines = content.split(/\r?\n/);
+        const offsets = this.getSectionOffsets(content);
+        return (['Prolog', 'Metadata', 'Data', 'Epilog'] as (keyof SectionOffsets)[])
+            .filter(name => offsets[name] !== undefined)
+            .map(name => {
+                const offset = offsets[name]!;
+                const lastSectionLine = offset.codeStartLine + offset.lineCount - 1;
+                const sectionIsBlank = lines
+                    .slice(offset.headerLine + 1, lastSectionLine + 1)
+                    .every(line => line.trim() === '');
+                const hasStructuralSeparator = offset.lineCount > 0 && lines[lastSectionLine].trim() === '';
+                return {
+                    name,
+                    headerLine: offset.headerLine,
+                    lineCount: sectionIsBlank
+                        ? 0
+                        : Math.max(0, offset.lineCount - (hasStructuralSeparator ? 1 : 0))
+                };
+            });
     }
 
     /**

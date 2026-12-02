@@ -5,6 +5,8 @@ import * as vscode from 'vscode';
 import { MDXGenerator, ViewConfig, SubsetConfig } from '../MDXGenerator';
 import { resolveBrowserExecutable } from '../CamAuthenticator';
 import { objectExistsWithVisibility } from '../SaveObjectHelpers';
+import { ProcessParser } from '../processParser';
+import { ProcessCodeLensProvider } from '../ProcessCodeLensProvider';
 
 suite('Extension Test Suite', () => {
 	vscode.window.showInformationMessage('Start all tests.');
@@ -13,81 +15,131 @@ suite('Extension Test Suite', () => {
 		assert.strictEqual(-1, [1, 2, 3].indexOf(5));
 		assert.strictEqual(-1, [1, 2, 3].indexOf(0));
 	});
+});
 
-	suite('CAM browser executable resolution', () => {
-		const existing = (...paths: string[]) => (candidate: string) => paths.includes(candidate);
+suite('CAM browser executable resolution', () => {
+	const existing = (...paths: string[]) => (candidate: string) => paths.includes(candidate);
 
-		test('configured executable takes precedence', () => {
-			const configured = '/opt/company/browser';
-			const result = resolveBrowserExecutable('edge', configured, {
-				platform: 'linux',
-				env: { PATH: '/usr/bin' },
-				exists: existing(configured, '/usr/bin/microsoft-edge')
-			});
-
-			suite('Save object collision detection', () => {
-				const objects = [
-					{ Name: 'Shared Name', isPrivate: false },
-					{ Name: 'Private Name', isPrivate: true }
-				];
-
-				test('matches names case-insensitively within the selected visibility', () => {
-					assert.strictEqual(objectExistsWithVisibility(objects, ' shared name ', false), true);
-					assert.strictEqual(objectExistsWithVisibility(objects, 'PRIVATE NAME', true), true);
-				});
-
-				test('does not treat the other visibility as an overwrite', () => {
-					assert.strictEqual(objectExistsWithVisibility(objects, 'Shared Name', true), false);
-					assert.strictEqual(objectExistsWithVisibility(objects, 'Private Name', false), false);
-				});
-			});
-			assert.strictEqual(result, configured);
+	test('configured executable takes precedence', () => {
+		const configured = '/opt/company/browser';
+		const result = resolveBrowserExecutable('edge', configured, {
+			platform: 'linux',
+			env: { PATH: '/usr/bin' },
+			exists: existing(configured, '/usr/bin/microsoft-edge')
 		});
+		assert.strictEqual(result, configured);
+	});
 
-		test('invalid configured executable reports the setting', () => {
-			assert.throws(
-				() => resolveBrowserExecutable('chrome', '/missing/browser', {
-					platform: 'linux',
-					env: {},
-					exists: () => false
-				}),
-				/pa-code\.auth\.browserExecutablePath/
+	test('invalid configured executable reports the setting', () => {
+		assert.throws(
+			() => resolveBrowserExecutable('chrome', '/missing/browser', {
+				platform: 'linux',
+				env: {},
+				exists: () => false
+			}),
+			/pa-code\.auth\.browserExecutablePath/
+		);
+	});
+
+	test('detects Fedora Chrome Stable path', () => {
+		const result = resolveBrowserExecutable('chrome', '', {
+			platform: 'linux',
+			env: {},
+			exists: existing('/usr/bin/google-chrome-stable')
+		});
+		assert.strictEqual(result, '/usr/bin/google-chrome-stable');
+	});
+
+	test('detects Chromium and Brave through PATH', () => {
+		const chromium = resolveBrowserExecutable('chrome', '', {
+			platform: 'linux',
+			env: { PATH: '/opt/bin:/custom/bin' },
+			exists: existing('/custom/bin/chromium')
+		});
+		assert.strictEqual(chromium, '/custom/bin/chromium');
+
+		const brave = resolveBrowserExecutable('chrome', '', {
+			platform: 'linux',
+			env: { PATH: '/opt/bin' },
+			exists: existing('/opt/bin/brave-browser')
+		});
+		assert.strictEqual(brave, '/opt/bin/brave-browser');
+	});
+
+	test('preferred browser falls back to another Chromium browser', () => {
+		const result = resolveBrowserExecutable('edge', '', {
+			platform: 'linux',
+			env: {},
+			exists: existing('/usr/bin/chromium')
+		});
+		assert.strictEqual(result, '/usr/bin/chromium');
+	});
+});
+
+suite('Save object collision detection', () => {
+	const objects = [
+		{ Name: 'Shared Name', isPrivate: false },
+		{ Name: 'Private Name', isPrivate: true }
+	];
+
+	test('matches names case-insensitively within the selected visibility', () => {
+		assert.strictEqual(objectExistsWithVisibility(objects, ' shared name ', false), true);
+		assert.strictEqual(objectExistsWithVisibility(objects, 'PRIVATE NAME', true), true);
+	});
+
+	test('does not treat the other visibility as an overwrite', () => {
+		assert.strictEqual(objectExistsWithVisibility(objects, 'Shared Name', true), false);
+		assert.strictEqual(objectExistsWithVisibility(objects, 'Private Name', false), false);
+	});
+});
+
+suite('TM1 section CodeLens', () => {
+	const content = [
+		'#SECTION Prolog',
+		'',
+		"sVersion = '1';",
+		'ExecuteProcess(\'Load\');',
+		'',
+		'#SECTION Metadata',
+		'',
+		'',
+		'#SECTION Data',
+		'CellPutN(1, \'Cube\', \'Element\');',
+		'',
+		'#SECTION Epilog',
+		'',
+		'#JSON_PROPERTIES',
+		'{}'
+	].join('\n');
+
+	test('summaries exclude structural separator lines', () => {
+		assert.deepStrictEqual(ProcessParser.getSectionSummaries(content), [
+			{ name: 'Prolog', headerLine: 0, lineCount: 2 },
+			{ name: 'Metadata', headerLine: 5, lineCount: 0 },
+			{ name: 'Data', headerLine: 8, lineCount: 1 },
+			{ name: 'Epilog', headerLine: 11, lineCount: 0 }
+		]);
+	});
+
+	test('provider adds one navigation lens per section', async () => {
+		const document = await vscode.workspace.openTextDocument({ language: 'tm1', content });
+		const tokenSource = new vscode.CancellationTokenSource();
+		try {
+			const result = new ProcessCodeLensProvider().provideCodeLenses(document, tokenSource.token);
+			const lenses = await Promise.resolve(result);
+			assert.deepStrictEqual(
+				lenses.map(lens => lens.command?.title),
+				[
+					'Prolog · 2 TM1 lines · Go to line',
+					'Metadata · 0 TM1 lines · Go to line',
+					'Data · 1 TM1 line · Go to line',
+					'Epilog · 0 TM1 lines · Go to line'
+				]
 			);
-		});
-
-		test('detects Fedora Chrome Stable path', () => {
-			const result = resolveBrowserExecutable('chrome', '', {
-				platform: 'linux',
-				env: {},
-				exists: existing('/usr/bin/google-chrome-stable')
-			});
-			assert.strictEqual(result, '/usr/bin/google-chrome-stable');
-		});
-
-		test('detects Chromium and Brave through PATH', () => {
-			const chromium = resolveBrowserExecutable('chrome', '', {
-				platform: 'linux',
-				env: { PATH: '/opt/bin:/custom/bin' },
-				exists: existing('/custom/bin/chromium')
-			});
-			assert.strictEqual(chromium, '/custom/bin/chromium');
-
-			const brave = resolveBrowserExecutable('chrome', '', {
-				platform: 'linux',
-				env: { PATH: '/opt/bin' },
-				exists: existing('/opt/bin/brave-browser')
-			});
-			assert.strictEqual(brave, '/opt/bin/brave-browser');
-		});
-
-		test('preferred browser falls back to another Chromium browser', () => {
-			const result = resolveBrowserExecutable('edge', '', {
-				platform: 'linux',
-				env: {},
-				exists: existing('/usr/bin/chromium')
-			});
-			assert.strictEqual(result, '/usr/bin/chromium');
-		});
+			assert.deepStrictEqual(lenses.map(lens => lens.range.start.line), [0, 5, 8, 11]);
+		} finally {
+			tokenSource.dispose();
+		}
 	});
 });
 
