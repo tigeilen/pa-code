@@ -4,6 +4,7 @@ import { SubsetEditorPanel } from './SubsetEditorPanel';
 import { MDXWizardPanel, mdxBuilderStyles, mdxBuilderHtml, mdxBuilderScript } from './MDXWizardPanel';
 import { MDX_FUNCTIONS, MDX_SNIPPETS } from './MDXFunctions';
 import { handleMdxBuilderBackend } from './MDXBuilder';
+import { objectExistsWithVisibility } from './SaveObjectHelpers';
 
 /**
  * PAW-style Cube Viewer / pivot grid webview.
@@ -151,29 +152,23 @@ export class CubeViewerPanel {
                         break;
                     }
                     case 'saveView': {
-                        const name = await vscode.window.showInputBox({
-                            prompt: `Save view in cube '${this._cubeName}'`,
-                            value: this._viewName || `${this._cubeName}_View`,
-                            validateInput: v => v && v.trim().length > 0 ? undefined : 'Enter a view name'
-                        });
-                        if (!name) break;
-                        const trimmed = name.trim();
-                        // Existence check → offer overwrite before writing.
-                        let exists = false;
-                        try {
-                            const views = await tm1.getViews(this._instanceName, this._cubeName);
-                            exists = views.some(v => v.Name.toLowerCase() === trimmed.toLowerCase());
-                        } catch { /* if the check fails, fall through to a normal save */ }
+                        const trimmed = String(msg.name || '').trim();
+                        if (!trimmed) {
+                            throw new Error('Enter a view name.');
+                        }
+                        const isPrivate = !!msg.isPrivate;
+                        const views = await tm1.getViews(this._instanceName, this._cubeName, isPrivate);
+                        const exists = objectExistsWithVisibility(views, trimmed, isPrivate);
                         if (exists) {
                             const ans = await vscode.window.showWarningMessage(
-                                `A view named '${trimmed}' already exists in '${this._cubeName}'. Overwrite it?`,
+                                `A ${isPrivate ? 'private' : 'public'} view named '${trimmed}' already exists in '${this._cubeName}'. Overwrite it?`,
                                 { modal: true }, 'Overwrite');
-                            if (ans !== 'Overwrite') break;
+                            if (ans !== 'Overwrite') {
+                                break;
+                            }
                         }
-                        const vis = await vscode.window.showQuickPick(['Public', 'Private'], { placeHolder: 'Save as' });
-                        if (!vis) break;
-                        await tm1.saveView(this._instanceName, this._cubeName, trimmed, msg.mdx || '', vis === 'Private');
-                        vscode.window.showInformationMessage(`View '${trimmed}' saved (${vis}).`);
+                        await tm1.saveView(this._instanceName, this._cubeName, trimmed, msg.mdx || '', isPrivate);
+                        vscode.window.showInformationMessage(`View '${trimmed}' saved (${isPrivate ? 'Private' : 'Public'}).`);
                         this._post('viewSaved', { name: trimmed });
                         break;
                     }
@@ -374,6 +369,17 @@ table.pivot th.rowhead, table.pivot thead th[data-name] { cursor: context-menu; 
 .legend { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--desc); margin-right: 4px; }
 .legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; background: rgba(74,168,255,0.25); border: 1px solid var(--vscode-charts-blue, #4aa8ff); }
 
+/* Save modal */
+.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 1000; }
+.modal-overlay.open { display: flex; }
+.modal { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 16px; min-width: 420px; max-width: 80vw; }
+.modal h3 { margin: 0 0 12px; }
+.modal .field { display: flex; flex-direction: column; gap: 3px; }
+.modal .field label { font-size: 11px; color: var(--desc); }
+.modal input[type=text] { width: 100%; background: var(--input-bg); color: var(--input-fg); border: 1px solid var(--input-border); border-radius: 2px; padding: 5px 7px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.toggle-line { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+
 /* MDX dock: embedded View Builder (writes into the editor) */
 #mdxBuildPane { display: none; flex: 0 1 auto; max-height: 50%; overflow: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 #mdxBuildPane.open { display: block; }
@@ -469,6 +475,24 @@ ${mdxBuilderHtml()}
 </aside>
 </div>
 
+<div class="modal-overlay" id="saveViewModal">
+    <div class="modal">
+        <h3>Save view as</h3>
+        <div class="field">
+            <label for="saveViewName">View name</label>
+            <input type="text" id="saveViewName">
+        </div>
+        <div class="toggle-line">
+            <input type="checkbox" id="saveViewPublic">
+            <label for="saveViewPublic">Public (visible to all users). Unchecked = Private.</label>
+        </div>
+        <div class="modal-actions">
+            <button class="secondary" id="saveViewCancelBtn">Cancel</button>
+            <button id="saveViewConfirmBtn">Save</button>
+        </div>
+    </div>
+</div>
+
 <script>
 window.MDX_FUNCTIONS = ${JSON.stringify(MDX_FUNCTIONS)};
 window.MDX_SNIPPETS = ${JSON.stringify(MDX_SNIPPETS)};
@@ -501,10 +525,19 @@ let S = {
     execSeq: 0,
     childSeq: 0
 };
+let pendingSaveMdx = '';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function post(command,data){vscode.postMessage(Object.assign({command},data||{}));}
 function setStatus(t){document.getElementById('status').textContent=t;}
+function openSaveViewModal(mdx){
+    pendingSaveMdx=mdx||'';
+    const name=document.getElementById('saveViewName');
+    name.value=S.view||((S.cube||'Cube')+'_View');
+    document.getElementById('saveViewModal').classList.add('open');
+    name.focus();
+    name.select();
+}
 function normType(t){ if(typeof t==='string'){const s=t.toLowerCase(); if(s==='consolidated')return 3; if(s==='string')return 2; return 1;} return t; }
 function q(dimName){ const d=S.dims.get(dimName); return '[' + d.name + '].[' + d.hierarchy + ']'; }
 function member(dimName,name){ return q(dimName) + '.[' + name + ']'; }
@@ -1100,7 +1133,7 @@ function init(){
         const t = document.getElementById('cubeTitle');
         post('exportCsv', { csv: csv, name: (t ? t.textContent : 'cube') });
     }
-    document.getElementById('saveViewBtn').addEventListener('click',()=>{ if(S.rows.length===0&&S.cols.length===0){setStatus('Add dimensions to rows/columns before saving.');return;} post('saveView',{mdx:getMDXStatement()}); });
+    document.getElementById('saveViewBtn').addEventListener('click',()=>{ if(S.rows.length===0&&S.cols.length===0){setStatus('Add dimensions to rows/columns before saving.');return;} openSaveViewModal(getMDXStatement()); });
     document.getElementById('openViewBtn').addEventListener('click',()=>post('pickView',{}));
     document.getElementById('mdxBtn').addEventListener('click',()=>toggleMdxDock());
     document.getElementById('mdxDockClose').addEventListener('click',()=>closeMdxDock());
@@ -1110,7 +1143,15 @@ function init(){
     document.getElementById('mdxMinifyBtn').addEventListener('click',()=>{ const t=document.getElementById('mdxText'); t.value=minifyMDX(t.value); histRecord(); });
     document.getElementById('mdxCopyBtn').addEventListener('click',()=>post('copyMdx',{mdx:document.getElementById('mdxText').value}));
     document.getElementById('mdxApplyBtn').addEventListener('click',()=>applyMdx());
-    document.getElementById('mdxSaveBtn').addEventListener('click',()=>{ const mdx=document.getElementById('mdxText').value.trim(); if(!mdx){return;} post('saveView',{mdx}); });
+    document.getElementById('mdxSaveBtn').addEventListener('click',()=>{ const mdx=document.getElementById('mdxText').value.trim(); if(!mdx){return;} openSaveViewModal(mdx); });
+    document.getElementById('saveViewCancelBtn').addEventListener('click',()=>document.getElementById('saveViewModal').classList.remove('open'));
+    document.getElementById('saveViewConfirmBtn').addEventListener('click',()=>{
+        const name=document.getElementById('saveViewName').value.trim();
+        if(!name){setStatus('Enter a view name.');return;}
+        post('saveView',{name,mdx:pendingSaveMdx,isPrivate:!document.getElementById('saveViewPublic').checked});
+        document.getElementById('saveViewModal').classList.remove('open');
+        setStatus('Saving view…');
+    });
     document.getElementById('mdxBuildToggle').addEventListener('click',()=>toggleBuild());
     setupMdxEditor();
     setupDnd();

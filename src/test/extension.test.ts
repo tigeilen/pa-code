@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { MDXGenerator, ViewConfig, SubsetConfig } from '../MDXGenerator';
 import { resolveBrowserExecutable } from '../CamAuthenticator';
+import { objectExistsWithVisibility } from '../SaveObjectHelpers';
 
 suite('Extension Test Suite', () => {
 	vscode.window.showInformationMessage('Start all tests.');
@@ -22,6 +23,23 @@ suite('Extension Test Suite', () => {
 				platform: 'linux',
 				env: { PATH: '/usr/bin' },
 				exists: existing(configured, '/usr/bin/microsoft-edge')
+			});
+
+			suite('Save object collision detection', () => {
+				const objects = [
+					{ Name: 'Shared Name', isPrivate: false },
+					{ Name: 'Private Name', isPrivate: true }
+				];
+
+				test('matches names case-insensitively within the selected visibility', () => {
+					assert.strictEqual(objectExistsWithVisibility(objects, ' shared name ', false), true);
+					assert.strictEqual(objectExistsWithVisibility(objects, 'PRIVATE NAME', true), true);
+				});
+
+				test('does not treat the other visibility as an overwrite', () => {
+					assert.strictEqual(objectExistsWithVisibility(objects, 'Shared Name', true), false);
+					assert.strictEqual(objectExistsWithVisibility(objects, 'Private Name', false), false);
+				});
 			});
 			assert.strictEqual(result, configured);
 		});

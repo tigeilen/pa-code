@@ -2497,17 +2497,20 @@ export class TM1Service {
         }
     }
 
-    public async getHierarchySubsets(instanceName: string, dimensionName: string, hierarchyName: string): Promise<{ Name: string }[]> {
+    public async getHierarchySubsets(instanceName: string, dimensionName: string, hierarchyName: string, isPrivate: boolean = false): Promise<{ Name: string; isPrivate: boolean }[]> {
         const cfg = this.getConfig(instanceName);
+        const collection = isPrivate ? 'PrivateSubsets' : 'Subsets';
         try {
             const response = await axios.get(
-                `${cfg.url}/api/v1/Dimensions('${encodeURIComponent(dimensionName)}')/Hierarchies('${encodeURIComponent(hierarchyName)}')/Subsets?$select=Name`, {
+            `${cfg.url}/api/v1/Dimensions('${encodeURIComponent(dimensionName)}')/Hierarchies('${encodeURIComponent(hierarchyName)}')/${collection}?$select=Name`, {
                 httpsAgent: this.httpsAgent, headers: this.getHeaders(instanceName), timeout: 30000
             });
             this.updateCookieFromResponse(instanceName, response);
-            return (response.data.value || []).sort((a: any, b: any) => a.Name.localeCompare(b.Name));
+            return (response.data.value || [])
+            .map((subset: any) => ({ Name: subset.Name, isPrivate }))
+            .sort((a: any, b: any) => a.Name.localeCompare(b.Name));
         } catch (error: any) {
-            throw new Error(`Failed to get subsets: ${error.response?.data?.error?.message || error.message}`);
+            throw new Error(`Failed to get ${isPrivate ? 'private ' : ''}subsets: ${error.response?.data?.error?.message || error.message}`);
         }
     }
 
@@ -2670,10 +2673,20 @@ export class TM1Service {
 
     // --- VIEWS ---
 
-    public async getViews(instanceName: string, cubeName: string): Promise<{ Name: string; type: string; isPrivate: boolean }[]> {
+    public async getViews(instanceName: string, cubeName: string, isPrivate?: boolean): Promise<{ Name: string; type: string; isPrivate: boolean }[]> {
         const cfg = this.getConfig(instanceName);
         try {
             const cubeEnc = encodeURIComponent(cubeName);
+            if (isPrivate !== undefined) {
+                const collection = isPrivate ? 'PrivateViews' : 'Views';
+                const response = await axios.get(`${cfg.url}/api/v1/Cubes('${cubeEnc}')/${collection}?$select=Name`, {
+                    httpsAgent: this.httpsAgent, headers: this.getHeaders(instanceName), timeout: 30000
+                });
+                this.updateCookieFromResponse(instanceName, response);
+                return (response.data.value || [])
+                    .map((view: any) => ({ Name: view.Name, type: 'native', isPrivate }))
+                    .sort((a: any, b: any) => a.Name.localeCompare(b.Name));
+            }
             // Public views live under /Views, the user's private views under
             // /PrivateViews — both must be listed (private ones were missing before).
             const [pubRes, privRes] = await Promise.all([

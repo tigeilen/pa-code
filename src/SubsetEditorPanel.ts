@@ -3,6 +3,7 @@ import { TM1Service } from './TM1Service';
 import { mdxBuilderStyles, mdxBuilderHtml, mdxBuilderScript } from './MDXWizardPanel';
 import { handleMdxBuilderBackend } from './MDXBuilder';
 import { MDX_FUNCTIONS, MDX_SNIPPETS } from './MDXFunctions';
+import { objectExistsWithVisibility } from './SaveObjectHelpers';
 
 /**
  * PAW-style Subset / Dimension editor as a webview panel.
@@ -90,13 +91,27 @@ export class SubsetEditorPanel {
                         break;
                     }
                     case 'saveSubset': {
-                        await tm1.saveSubset(this._instanceName, msg.dimension, msg.hierarchy, msg.name, !!msg.isPublic, {
+                        const name = String(msg.name || '').trim();
+                        if (!name) {
+                            throw new Error('Enter a subset name.');
+                        }
+                        const isPublic = !!msg.isPublic;
+                        const existingSubsets = await tm1.getHierarchySubsets(this._instanceName, msg.dimension, msg.hierarchy, !isPublic);
+                        if (objectExistsWithVisibility(existingSubsets, name, !isPublic)) {
+                            const answer = await vscode.window.showWarningMessage(
+                                `A ${isPublic ? 'public' : 'private'} subset named '${name}' already exists in '${msg.hierarchy}'. Overwrite it?`,
+                                { modal: true }, 'Overwrite');
+                            if (answer !== 'Overwrite') {
+                                break;
+                            }
+                        }
+                        await tm1.saveSubset(this._instanceName, msg.dimension, msg.hierarchy, name, isPublic, {
                             mdx: msg.mdx || undefined,
                             elements: msg.elements || []
                         });
                         vscode.window.showInformationMessage(
-                            `Subset '${msg.name}' saved (${msg.isPublic ? 'Public' : 'Private'}).`);
-                        this._post('subsetSaved', { name: msg.name });
+                            `Subset '${name}' saved (${isPublic ? 'Public' : 'Private'}).`);
+                        this._post('subsetSaved', { name });
                         // Refresh subset list
                         const subsets = await tm1.getHierarchySubsets(this._instanceName, msg.dimension, msg.hierarchy);
                         this._post('subsets', { subsets: subsets.map(s => s.Name) });
