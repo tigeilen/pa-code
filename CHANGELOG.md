@@ -6,6 +6,11 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-03
+
+### Features
+- **Cube Viewer data entry now behaves like a spreadsheet.** Data columns start at a stable width and can be resized by dragging their header handles; widths survive refreshes, long strings stay truncated with their full value available on hover, and selecting a numeric cell shows its unrounded value in the status bar. Drag, Shift, or Ctrl/Cmd selects multiple cells, with native copy/paste and Delete/Backspace support. Writes are batched, while values entered on consolidated cells use TM1 proportional spreading to update their writable leaves.
+
 ### Fixes
 - **CAM Browser SSO now finds Chromium-based browsers on Linux** (#17). Chrome Stable, Chromium, Brave and Edge are detected at common locations and through `PATH`; a new `pa-code.auth.browserExecutablePath` setting supports custom installations and reports invalid configured paths clearly.
 - **Views and subsets now use consistent save flows** (#18). Both editors collect the name and Public/Private choice in one dialog and ask before overwriting an existing object in the selected visibility; public and private objects with the same name remain independent.

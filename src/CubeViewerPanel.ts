@@ -86,22 +86,29 @@ export class CubeViewerPanel {
                         this._post('cellset', { data, requestId: msg.requestId });
                         break;
                     }
-                    case 'writeCell': {
-                        if (msg.consolidated) {
-                            // TM1 does not accept direct input on consolidated cells
-                            // (data spreading is not supported here). Inform clearly
-                            // instead of silently "succeeding" with a no-op.
-                            vscode.window.showWarningMessage('This is a consolidated cell — TM1 does not store direct input on consolidations. Enter values on leaf (N-element) cells instead.');
-                            this._post('error', { message: 'Consolidated cell — value not written.' });
-                            break;
-                        }
+                    case 'writeCells': {
+                        const writes = Array.isArray(msg.writes) ? msg.writes : [];
                         try {
-                            await tm1.writeCellByTuple(this._instanceName, this._cubeName, msg.tuple || [], msg.value);
-                            this._post('cellWritten', { ok: true });
+                            let completed = 0;
+                            const leafWrites = writes
+                                .filter((write: any) => !write.consolidated)
+                                .map((write: any) => ({ tuple: write.tuple || [], value: write.value }));
+                            if (leafWrites.length) {
+                                const result = await tm1.writeCellsBulk(this._instanceName, this._cubeName, leafWrites);
+                                completed += result.written;
+                                if (result.failed) {
+                                    throw new Error(result.error || `${result.failed} cell writes failed`);
+                                }
+                            }
+                            for (const write of writes.filter((item: any) => item.consolidated)) {
+                                await tm1.spreadCellByMDX(this._instanceName, write.mdx || '', write.value);
+                                completed++;
+                            }
+                            this._post('cellsWritten', { count: completed });
                         } catch (werr: any) {
-                            const message = werr.message || 'Write failed';
+                            const message = werr.message || 'Cube write failed';
                             vscode.window.showErrorMessage(`Cube write failed: ${message}`);
-                            this._post('error', { message });
+                            this._post('cellsWriteFailed', { message });
                         }
                         break;
                     }
@@ -304,23 +311,28 @@ button.toggle.active { outline: 2px solid var(--accent); }
 
 /* Grid */
 .grid-wrap { flex: 1; overflow: auto; position: relative; }
-table.pivot { border-collapse: collapse; font-size: 12px; }
+table.pivot { border-collapse: collapse; font-size: 12px; table-layout: fixed; }
 table.pivot th, table.pivot td { border: 1px solid var(--grid-line); padding: 2px 8px; white-space: nowrap; }
 table.pivot th { background: var(--header-bg); font-weight: 600; position: sticky; }
 table.pivot thead th { top: 0; z-index: 2; }
 table.pivot .corner { position: sticky; left: 0; top: 0; z-index: 3; background: var(--header-bg); }
 table.pivot .rowhead { position: sticky; left: 0; z-index: 1; text-align: left; }
-table.pivot td.cell { text-align: right; cursor: cell; min-width: 90px; }
+table.pivot td.cell { text-align: right; cursor: cell; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+table.pivot td.cell.selected { background: rgba(0,122,204,0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 table.pivot td.cell.updateable:hover { background: var(--list-hover); }
 table.pivot td.cell.readonly { color: var(--desc); cursor: default; }
 table.pivot td.cell.rule { color: var(--vscode-charts-blue, #4aa8ff); font-style: italic; background: rgba(74,168,255,0.08); cursor: not-allowed; }
 table.pivot td.cell.consolidated { font-weight: 600; }
+table.pivot tr.column-resizers th { height: 7px; min-height: 7px; padding: 0; border-top: 0; position: relative; }
+.column-resize-handle { position: absolute; top: -4px; right: -4px; width: 8px; height: 13px; cursor: col-resize; z-index: 5; }
+.column-resize-handle:hover, .column-resize-handle.dragging { background: var(--accent); opacity: 0.65; }
+body.column-resizing, body.column-resizing * { cursor: col-resize !important; user-select: none !important; }
 .twisty { display: inline-block; width: 14px; text-align: center; cursor: pointer; opacity: 0.8; }
 .twisty.expanded { transform: rotate(90deg); }
 .twisty.leaf { visibility: hidden; }
 .title-expand { display: inline-block; width: 16px; text-align: center; cursor: pointer; opacity: 0.75; font-size: 10px; user-select: none; }
 .title-expand:hover { opacity: 1; }
-.cell-input { width: 100%; border: 1px solid var(--accent); background: var(--input-bg); color: var(--input-fg); text-align: right; font-size: 12px; padding: 1px 4px; }
+.cell-input { width: 100%; border: 1px solid var(--accent); background: var(--input-bg); color: var(--input-fg); text-align: right; font-size: 12px; padding: 1px 4px; user-select: text; }
 /* Row/column header context menu */
 table.pivot th.rowhead, table.pivot thead th[data-name] { cursor: context-menu; }
 .ctx-menu { position: fixed; display: none; z-index: 1000; min-width: 200px; background: var(--vscode-menu-background, #252526); color: var(--vscode-menu-foreground, #ccc); border: 1px solid var(--vscode-menu-border, #454545); border-radius: 5px; padding: 4px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.4); font-size: 13px; }
@@ -525,6 +537,12 @@ let S = {
     execSeq: 0,
     childSeq: 0
 };
+const DEFAULT_DATA_COLUMN_WIDTH = 110;
+const MIN_DATA_COLUMN_WIDTH = 64;
+const MAX_DATA_COLUMN_WIDTH = 600;
+const ROW_HEADER_WIDTH = 160;
+const persistedWebviewState = vscode.getState() || {};
+S.columnWidths = persistedWebviewState.columnWidths || {};
 let pendingSaveMdx = '';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -664,9 +682,9 @@ function parseNumber(str){
         if(lastComma>lastDot){ s=s.replace(/\\./g,'').replace(',', '.'); }
         else { s=s.replace(/,/g,''); }
     } else if(lastComma>-1){
-        // Only commas -> treat comma as decimal if it looks like one
+        // A single comma is a decimal separator (including high-precision input).
         const parts=s.split(',');
-        if(parts.length===2 && parts[1].length<=2){ s=s.replace(',', '.'); }
+        if(parts.length===2){ s=s.replace(',', '.'); }
         else { s=s.replace(/,/g,''); }
     }
     const n=parseFloat(s);
@@ -792,6 +810,16 @@ function renderGrid(data){
     const cells=data.Cells||[];
     const colDepth=S.cols.length||1;
     const rowDepth=S.rows.length||1;
+    const columnKeys=Array.from({length:numCols},(_,c)=>{
+        const tuple=colTuples[c]||{};
+        return ((tuple.Members||[]).map(m=>m.UniqueName||m.Name).join('|')) || String(c);
+    });
+    const columnWidths=columnKeys.map(key=>{
+        const saved=Number(S.columnWidths[key]);
+        return Number.isFinite(saved)
+            ? Math.max(MIN_DATA_COLUMN_WIDTH,Math.min(MAX_DATA_COLUMN_WIDTH,saved))
+            : DEFAULT_DATA_COLUMN_WIDTH;
+    });
 
     const rowMaps=S.rows.map(dn=>{ const map=new Map(); (S.dims.get(dn).members||[]).forEach(m=>map.set(m.name,m)); return map; });
     const colMaps=S.cols.map(dn=>{ const map=new Map(); (S.dims.get(dn).members||[]).forEach(m=>map.set(m.name,m)); return map; });
@@ -801,11 +829,20 @@ function renderGrid(data){
     const samePath=(a,b,upto)=>{ if(!a||!b)return false; for(let i=0;i<=upto;i++){ if((a[i]||'')!==(b[i]||''))return false; } return true; };
 
     // ---- Column header with colspan merging ----
+    const table=document.getElementById('pivot');
+    let colgroup=table.querySelector('colgroup');
+    if(!colgroup){ colgroup=document.createElement('colgroup'); table.insertBefore(colgroup,table.firstChild); }
+    colgroup.innerHTML=''
+        +Array.from({length:rowDepth},()=>'<col style="width:'+ROW_HEADER_WIDTH+'px">').join('')
+        +columnWidths.map((width,c)=>'<col data-data-col="'+c+'" style="width:'+width+'px">').join('');
+    table.dataset.rowDepth=String(rowDepth);
+    table.style.width=(rowDepth*ROW_HEADER_WIDTH+columnWidths.reduce((sum,width)=>sum+width,0))+'px';
+
     const head=document.getElementById('pivotHead');
     let thead='';
     for(let level=0; level<colDepth; level++){
         thead+='<tr>';
-        if(level===0){ thead+='<th class="corner" rowspan="'+colDepth+'" colspan="'+rowDepth+'"></th>'; }
+        if(level===0){ thead+='<th class="corner" rowspan="'+(colDepth+1)+'" colspan="'+rowDepth+'"></th>'; }
         for(let c=0;c<colTuples.length;c++){
             const isStart = c===0 || !samePath(colPaths[c], colPaths[c-1], level);
             if(!isStart) continue;
@@ -822,6 +859,9 @@ function renderGrid(data){
         }
         thead+='</tr>';
     }
+    thead+='<tr class="column-resizers">'
+        +columnWidths.map((width,c)=>'<th data-resize-col="'+c+'" style="width:'+width+'px"><span class="column-resize-handle" data-resize-col="'+c+'" data-column-key="'+esc(columnKeys[c])+'" title="Drag to resize column"></span></th>').join('')
+        +'</tr>';
     head.innerHTML=thead;
 
     // ---- Body with rowspan merging ----
@@ -848,22 +888,160 @@ function renderGrid(data){
         for(let c=0;c<numCols;c++){
             const ordinal=r*numCols+c;
             const cell=cells[ordinal]||{};
+            const rawValue=(cell.Value==null?'':cell.Value);
             const val=cell.FormattedValue!=null?cell.FormattedValue:(cell.Value!=null?formatNumber(cell.Value):'');
             const consolidated=!!cell.Consolidated;
             const ruleDerived=!!cell.RuleDerived;
-            // Rule-derived cells are never editable and are visually flagged. Leaf
-            // cells are editable for everyone; consolidated only for admins.
-            const editable = !ruleDerived && (!consolidated || S.isAdmin);
+            const editable = !ruleDerived;
             let cls='cell '+(editable?'updateable':'readonly');
             if(ruleDerived)cls+=' rule';
             else if(consolidated)cls+=' consolidated';
-            const title=ruleDerived?' title="Rule-calculated (read-only)"':'';
-            html+='<td class="'+cls+'"'+title+' data-r="'+r+'" data-c="'+c+'" data-raw="'+esc(cell.Value==null?'':cell.Value)+'">'+esc(val)+'</td>';
+            const fullValue=String(rawValue);
+            const valueHint=fullValue===''?'':(fullValue===String(val)?fullValue:('Displayed: '+val+' | Full value: '+fullValue));
+            const titleHint=[ruleDerived?'Rule-calculated (read-only)':'',valueHint].filter(Boolean).join(' | ');
+            const title=titleHint?' title="'+esc(titleHint)+'"':'';
+            const width=columnWidths[c]||DEFAULT_DATA_COLUMN_WIDTH;
+            html+='<td class="'+cls+'"'+title+' data-r="'+r+'" data-c="'+c+'" data-raw="'+esc(fullValue)+'" style="min-width:'+width+'px; width:'+width+'px; max-width:'+width+'px;">'+esc(val)+'</td>';
         }
         html+='</tr>';
     }
     body.innerHTML=html;
+    applyCellSelectionState();
     setStatus(numRows+' rows × '+numCols+' cols.');
+}
+
+function applyCellSelectionState(){
+    const sel = window.__cubeViewerSelection || [];
+    const set = new Set(sel.map(([r,c]) => String(r) + ':' + String(c)));
+    document.querySelectorAll('td.cell').forEach(td=>{
+        const r=+td.dataset.r; const c=+td.dataset.c;
+        td.classList.toggle('selected', set.has(String(r) + ':' + String(c)));
+    });
+}
+
+function updateSelectionStatus(){
+    const cells=getSelectedCellCoordinates();
+    if(!cells.length)return;
+    if(cells.length===1){
+        const [r,c]=cells[0];
+        const td=document.querySelector('td.cell[data-r="'+r+'"][data-c="'+c+'"]');
+        const raw=td?.getAttribute('data-raw')||'';
+        setStatus(raw===''?'1 cell selected.':'1 cell selected · Full value: '+raw);
+        return;
+    }
+    setStatus(cells.length+' cells selected. Copy, paste, or press Delete to clear.');
+}
+
+function ensureSelectionState(){
+    if (!window.__cubeViewerSelection) {
+        window.__cubeViewerSelection = [];
+    }
+}
+
+function getSelectedCellCoordinates(){
+    ensureSelectionState();
+    return [...window.__cubeViewerSelection].sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
+}
+
+function setSelectedCells(cells){
+    ensureSelectionState();
+    window.__cubeViewerSelection = cells.slice();
+    applyCellSelectionState();
+    updateSelectionStatus();
+}
+
+function selectCellRange(anchor, target){
+    if (!anchor || !target) return;
+    const minR=Math.min(anchor.r,target.r), maxR=Math.max(anchor.r,target.r);
+    const minC=Math.min(anchor.c,target.c), maxC=Math.max(anchor.c,target.c);
+    const cells=[];
+    for(let r=minR; r<=maxR; r++){
+        for(let c=minC; c<=maxC; c++) cells.push([r,c]);
+    }
+    setSelectedCells(cells);
+}
+
+function toggleCellSelection(target, additive){
+    ensureSelectionState();
+    const cells=[...window.__cubeViewerSelection];
+    const key=String(target.r) + ':' + String(target.c);
+    const idx=cells.findIndex(([r,c]) => r===target.r && c===target.c);
+    if (additive) {
+        if (idx>=0) cells.splice(idx,1); else cells.push([target.r,target.c]);
+    } else {
+        cells.length=0;
+        cells.push([target.r,target.c]);
+    }
+    window.__cubeViewerSelection = cells;
+    applyCellSelectionState();
+    updateSelectionStatus();
+}
+
+function selectedCellText(){
+    const cells=getSelectedCellCoordinates();
+    if (!cells.length) return '';
+    const minR=Math.min(...cells.map(([r])=>r));
+    const maxR=Math.max(...cells.map(([r])=>r));
+    const minC=Math.min(...cells.map(([,c])=>c));
+    const maxC=Math.max(...cells.map(([,c])=>c));
+    const rows=[];
+    for(let r=minR; r<=maxR; r++){
+        const vals=[];
+        for(let c=minC; c<=maxC; c++){
+            const match=cells.find(([sr,sc]) => sr===r && sc===c);
+            const td=document.querySelector('td.cell[data-r="'+r+'"][data-c="'+c+'"]');
+            vals.push(match ? (td ? (td.getAttribute('data-raw') || td.textContent.trim()) : '') : '');
+        }
+        rows.push(vals.join('\\t'));
+    }
+    return rows.join('\\n');
+}
+
+function buildCellWrite(r,c,value){
+    const td=document.querySelector('td.cell[data-r="'+r+'"][data-c="'+c+'"]');
+    if(!td || td.classList.contains('readonly'))return null;
+    const consolidated=td.classList.contains('consolidated');
+    const tuple=buildCellTuple(r,c);
+    if(!tuple)return null;
+    return {
+        tuple,
+        value:consolidated && String(value).trim()===''?0:parseNumber(value),
+        consolidated,
+        mdx:consolidated?buildCellMdx(r,c):''
+    };
+}
+
+function submitCellWrites(writes,action){
+    const valid=writes.filter(Boolean);
+    if(!valid.length){ setStatus('No updateable cells selected.'); return; }
+    post('writeCells',{writes:valid});
+    setStatus(action+' '+valid.length+' cell'+(valid.length===1?'':'s')+'…');
+}
+
+function clearSelectionValues(){
+    const cells=getSelectedCellCoordinates();
+    if(!cells.length) return;
+    submitCellWrites(cells.map(([r,c])=>buildCellWrite(r,c,'')),'Clearing');
+}
+
+function pasteSelectionText(text){
+    const cells=getSelectedCellCoordinates();
+    if(!cells.length) return;
+    const normalized=text.replace(/\\r/g,'').replace(/\\n$/,'');
+    const block=normalized.split('\\n').map(line => line.split('\\t').map(v => v.trim()));
+    const sorted=cells.slice().sort((a,b)=>a[0]-b[0] || a[1]-b[1]);
+    const minR=Math.min(...sorted.map(([r])=>r));
+    const minC=Math.min(...sorted.map(([,c])=>c));
+    const writes=[];
+    for (let i=0;i<sorted.length;i++){
+        const [r,c]=sorted[i];
+        const rr=r-minR;
+        const cc=c-minC;
+        const row = block[Math.min(rr, block.length-1)] || [];
+        const value = row[Math.min(cc, row.length-1)] ?? '';
+        writes.push(buildCellWrite(r,c,value));
+    }
+    submitCellWrites(writes,'Pasting into');
 }
 
 // ---- Expand / collapse (lazy children into the row dimension member list) ----
@@ -951,9 +1129,8 @@ function beginEdit(td){
         if(done)return; done=true;
         // Skip the write when the value was not changed (avoids clearing on blur)
         if(String(input.value).trim()===String(raw==null?'':raw).trim()){ renderGrid(S.lastCellset); return; }
-        const parsed=parseNumber(input.value);
-        const tuple=buildCellTuple(r,c);
-        if(tuple){ post('writeCell',{tuple,value:parsed,consolidated}); setStatus('Writing…'); }
+        const write=buildCellWrite(r,c,input.value);
+        if(write){ submitCellWrites([write],consolidated?'Spreading to':'Writing'); }
         else { renderGrid(S.lastCellset); }
     };
     input.addEventListener('keydown',e=>{ if(e.key==='Enter'){e.preventDefault(); input.blur();} else if(e.key==='Escape'){ done=true; renderGrid(S.lastCellset); } });
@@ -1050,13 +1227,110 @@ function ensureMembersLoaded(done){
     for(const dn of needed){ const d=S.dims.get(dn); post('getInitialMembers',{dimension:d.name,hierarchy:d.hierarchy}); }
 }
 
+function setupColumnResizing(){
+    const grid=document.getElementById('gridWrap');
+    grid.tabIndex=0;
+    let resize=null;
+    grid.addEventListener('mousedown',e=>{
+        const handle=e.target.closest('.column-resize-handle');
+        if(!handle)return;
+        const c=+handle.dataset.resizeCol;
+        const th=handle.closest('th');
+        resize={
+            c,
+            key:handle.dataset.columnKey,
+            startX:e.clientX,
+            startWidth:th.getBoundingClientRect().width,
+            handle
+        };
+        handle.classList.add('dragging');
+        document.body.classList.add('column-resizing');
+        e.preventDefault();
+        e.stopPropagation();
+    });
+    window.addEventListener('mousemove',e=>{
+        if(!resize)return;
+        const width=Math.max(MIN_DATA_COLUMN_WIDTH,Math.min(MAX_DATA_COLUMN_WIDTH,Math.round(resize.startWidth+e.clientX-resize.startX)));
+        S.columnWidths[resize.key]=width;
+        const table=document.getElementById('pivot');
+        const col=table.querySelector('col[data-data-col="'+resize.c+'"]');
+        if(col)col.style.width=width+'px';
+        const sizeCell=table.querySelector('th[data-resize-col="'+resize.c+'"]');
+        if(sizeCell)sizeCell.style.width=width+'px';
+        table.querySelectorAll('td.cell[data-c="'+resize.c+'"]').forEach(td=>{
+            td.style.minWidth=width+'px';
+            td.style.width=width+'px';
+            td.style.maxWidth=width+'px';
+        });
+        const rowDepth=Number(table.dataset.rowDepth)||1;
+        const dataWidth=Array.from(table.querySelectorAll('col[data-data-col]'))
+            .reduce((sum,item)=>sum+(parseFloat(item.style.width)||DEFAULT_DATA_COLUMN_WIDTH),0);
+        table.style.width=(rowDepth*ROW_HEADER_WIDTH+dataWidth)+'px';
+    });
+    window.addEventListener('mouseup',()=>{
+        if(!resize)return;
+        resize.handle.classList.remove('dragging');
+        document.body.classList.remove('column-resizing');
+        resize=null;
+        vscode.setState(Object.assign({},vscode.getState()||{},{columnWidths:S.columnWidths}));
+    });
+}
+
 // ---- Column/row zone drop targets: pivot via the Context / Rows / Columns zones ----
 
 function init(){
     post('init');
+    setupColumnResizing();
     document.getElementById('gridWrap').addEventListener('click',e=>{
         const tw=e.target.closest('.twisty');
         if(tw&&tw.dataset.expand){ toggleExpand(tw.dataset.dim, tw.dataset.expand); return; }
+    });
+    let cellSelectionAnchor=null;
+    let dragSelecting=false;
+    document.getElementById('gridWrap').addEventListener('mousedown',e=>{
+        const td=e.target.closest('td.cell');
+        if(!td){ return; }
+        e.preventDefault();
+        document.getElementById('gridWrap').focus({preventScroll:true});
+        const target={r:+td.dataset.r, c:+td.dataset.c};
+        if(e.shiftKey && cellSelectionAnchor){
+            selectCellRange(cellSelectionAnchor, target); return;
+        }
+        if(e.ctrlKey || e.metaKey){
+            toggleCellSelection(target, true);
+            cellSelectionAnchor=target;
+            return;
+        }
+        cellSelectionAnchor=target;
+        dragSelecting=true;
+        setSelectedCells([[target.r,target.c]]);
+    });
+    document.getElementById('gridWrap').addEventListener('mousemove',e=>{
+        if(!dragSelecting) return;
+        const td=e.target.closest('td.cell');
+        if(td){ selectCellRange(cellSelectionAnchor,{r:+td.dataset.r,c:+td.dataset.c}); }
+    });
+    window.addEventListener('mouseup',()=>{ dragSelecting=false; });
+    window.addEventListener('copy',e=>{
+        if(e.target.closest('input,textarea,[contenteditable="true"]'))return;
+        const selected=getSelectedCellCoordinates();
+        if(!selected.length)return;
+        e.preventDefault();
+        e.clipboardData.setData('text/plain',selectedCellText());
+        setStatus('Copied '+selected.length+' cell'+(selected.length===1?'':'s')+'.');
+    });
+    window.addEventListener('paste',e=>{
+        if(e.target.closest('input,textarea,[contenteditable="true"]'))return;
+        if(!getSelectedCellCoordinates().length)return;
+        const text=e.clipboardData?.getData('text/plain');
+        if(text==null)return;
+        e.preventDefault();
+        pasteSelectionText(text);
+    });
+    window.addEventListener('keydown',e=>{
+        const selected=getSelectedCellCoordinates();
+        if(!selected.length) return;
+        if((e.key==='Delete' || e.key==='Backspace') && !e.target.closest('input')){ e.preventDefault(); clearSelectionValues(); }
     });
     document.getElementById('gridWrap').addEventListener('dblclick',e=>{
         if(e.target.closest('.twisty')){ return; }
@@ -1427,8 +1701,13 @@ window.addEventListener('message',ev=>{
             else renderGrid(m.data);
             break;
         }
-        case 'cellWritten':{
-            setStatus('Saved. Refreshing…');
+        case 'cellsWritten':{
+            setStatus((m.count||0)+' cell'+(m.count===1?'':'s')+' saved. Refreshing…');
+            reload();
+            break;
+        }
+        case 'cellsWriteFailed':{
+            setStatus('Write failed: '+m.message+' Refreshing…');
             reload();
             break;
         }

@@ -605,6 +605,52 @@ code { background: rgba(127,127,127,0.18); padding:1px 5px; border-radius:4px; f
             </div>
         </section>
 
+        <!-- SLIDE 12 (headline: 3.10.0) -->
+        <section class="slide">
+            <div class="wrap">
+                <div class="hero">
+                    <span class="pill">VERSION 3.10.0 · HEADLINE</span>
+                    <h1>📊 Spreadsheet editing in the Cube Viewer</h1>
+                    <p>Resize columns, work with cell ranges, copy and paste like a spreadsheet, and enter values directly on consolidations with TM1 proportional spreading.</p>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">🧮</span> Multi-cell selection &amp; editing <span class="emoji">✨</span></h2>
+                    <p class="sub">Fast planning input without editing every cell separately</p>
+                    <ul>
+                        <li><strong>Select ranges</strong> by dragging or with Shift; use Ctrl/Cmd to add individual cells.</li>
+                        <li><strong>Copy and paste</strong> single values or tabular blocks with the native clipboard shortcuts. A single value is repeated across the selected range — ideal for flags and activations.</li>
+                        <li><strong>Delete or Backspace</strong> clears all updateable cells in the selection, and writes are batched for a single refresh.</li>
+                    </ul>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">↔️</span> Stable, resizable columns</h2>
+                    <ul>
+                        <li>Every data column starts at a <strong>consistent width</strong>; long strings no longer expand the whole grid.</li>
+                        <li>Drag the handle below a column header to make it narrower or wider. The width stays stable during editing and refreshes.</li>
+                        <li>Truncated values remain accessible on hover. Selecting a numeric cell shows its <strong>full, unrounded value</strong> in the status bar, and editing accepts high-precision decimal input.</li>
+                    </ul>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">📈</span> Proportional spreading on consolidations</h2>
+                    <p class="sub">Enter a total where you plan — TM1 distributes it to the writable leaves</p>
+                    <ul>
+                        <li>Consolidated cells now accept values through TM1's official <strong>proportional spreading</strong> action.</li>
+                        <li>Spreading works for direct edits, paste operations and clearing a consolidated selection.</li>
+                        <li>Rule-calculated cells remain read-only, and TM1 permission or validation errors are shown clearly.</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h2><span class="emoji">🛠️</span> Workflow &amp; CAM improvements</h2>
+                    <ul>
+                        <li><strong>TI section CodeLens</strong> shows the TM1 line count and opens the existing Go to Line flow for that section (#19).</li>
+                        <li><strong>Consistent View and Subset saving</strong> with Public/Private selection and visibility-aware overwrite checks (#18).</li>
+                        <li><strong>CAM Browser SSO on Linux</strong> finds Chrome, Chromium, Brave or Edge and supports a custom executable path (#17).</li>
+                        <li><strong>Secure certificate validation by default</strong>; ignoring browser certificate errors is now an explicit opt-in setting for trusted self-signed environments.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
     </div>
 </div>
 <div class="hint">Use ‹ / › or your arrow keys to browse between versions · Reopen anytime via <code>PA-Code: What's New</code></div>

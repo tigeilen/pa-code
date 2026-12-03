@@ -3216,6 +3216,37 @@ export class TM1Service {
         }
     }
 
+    /**
+     * Proportionally spreads a value from a single consolidated cell to its
+     * updateable leaf cells through the TM1 REST cellset update action.
+     */
+    public async spreadCellByMDX(instanceName: string, cellMdx: string, value: string | number): Promise<void> {
+        const cfg = this.getConfig(instanceName);
+        let cellsetId: string | undefined;
+        try {
+            const createResponse = await axios.post(
+                `${cfg.url}/api/v1/ExecuteMDX`,
+                { MDX: cellMdx },
+                { httpsAgent: this.httpsAgent, headers: this.getHeaders(instanceName), timeout: 30000 }
+            );
+            this.updateCookieFromResponse(instanceName, createResponse);
+            cellsetId = createResponse.data.ID;
+            await axios.post(
+                `${cfg.url}/api/v1/Cellsets('${cellsetId}')/tm1.Update`,
+                { BeginOrdinal: 0, Value: `P<>${value}` },
+                { httpsAgent: this.httpsAgent, headers: this.getHeaders(instanceName), timeout: 30000 }
+            );
+        } catch (error: any) {
+            throw new Error(`Cell spread failed: ${error.response?.data?.error?.message || error.message}`);
+        } finally {
+            if (cellsetId) {
+                axios.delete(`${cfg.url}/api/v1/Cellsets('${cellsetId}')`, {
+                    httpsAgent: this.httpsAgent, headers: this.getHeaders(instanceName), timeout: 10000
+                }).catch(() => { });
+            }
+        }
+    }
+
     // --- DEPLOYMENT: DIMENSIONS & CUBE DATA (issue #10) ---
 
     /**
