@@ -341,6 +341,10 @@ export class DeploymentPanel {
         return [name.substring(0, idx), name.substring(idx + 3)];
     }
 
+    private static _isSandboxDimension(name: string): boolean {
+        return /^}sandboxes?$/i.test(String(name).replace(/\s/g, ''));
+    }
+
     // Replace the source's untransportable password with the target's own (kept)
     // password. Records the process for a manual-set warning when none exists.
     private static _withTargetPassword(srcCode: any, targetCode: any, name: string, todo: string[]): any {
@@ -398,13 +402,29 @@ export class DeploymentPanel {
                         results.push({ name: obj.name, type: 'dimension', action: obj.exists ? 'updated' : 'created', success: true });
                     } else if (obj.type === 'cube') {
                         const dims = await TM1Service.getInstance().getCubeDimensionNames(sourceInstance, obj.name);
-                        const created = await TM1Service.getInstance().deployCubeStructure(targetInstance, obj.name, dims);
+                        const targetDimensions = await TM1Service.getInstance().getDimensionNames(targetInstance);
+                        const targetDimensionNames = new Set(targetDimensions.map(name => name.toLowerCase()));
+                        const missingDimensions = dims.filter(dim => !targetDimensionNames.has(dim.toLowerCase()));
+                        const missingSandboxDimensions = missingDimensions.filter(DeploymentPanel._isSandboxDimension);
+                        const missingRequiredDimensions = missingDimensions.filter(dim => !DeploymentPanel._isSandboxDimension(dim));
+                        if (missingRequiredDimensions.length > 0) {
+                            throw new Error(`Cannot deploy cube '${obj.name}': required target dimension(s) are missing: ${missingRequiredDimensions.join(', ')}`);
+                        }
+                        const deployDimensions = dims.filter(dim => !missingSandboxDimensions.includes(dim));
+                        const created = await TM1Service.getInstance().deployCubeStructure(targetInstance, obj.name, deployDimensions);
                         let dataNote = '';
                         if (copyCubeData) {
-                            const r = await TM1Service.getInstance().copyCubeData(sourceInstance, targetInstance, obj.name);
-                            dataNote = ` (data: ${r.written} written${r.failed ? `, ${r.failed} failed` : ''}${(r.written === 0 || r.failed) ? ` — ${r.detail}` : ''})`;
+                            if (missingSandboxDimensions.length > 0) {
+                                dataNote = ` (data skipped: target does not have ${missingSandboxDimensions.join(', ')})`;
+                            } else {
+                                const r = await TM1Service.getInstance().copyCubeData(sourceInstance, targetInstance, obj.name);
+                                dataNote = ` (data: ${r.written} written${r.failed ? `, ${r.failed} failed` : ''}${(r.written === 0 || r.failed) ? ` — ${r.detail}` : ''})`;
+                            }
                         }
-                        results.push({ name: obj.name, type: 'cube', action: (created ? 'created' : 'updated') + (copyCubeData ? ' + data' : ' (shell)'), success: true, note: dataNote });
+                        const sandboxNote = missingSandboxDimensions.length > 0
+                            ? ` (sandbox dimension omitted: ${missingSandboxDimensions.join(', ')})`
+                            : '';
+                        results.push({ name: obj.name, type: 'cube', action: (created ? 'created' : 'updated') + (copyCubeData ? ' + data' : ' (shell)') + sandboxNote, success: true, note: dataNote });
                     } else if (obj.type === 'view') {
                         const [cube, view] = DeploymentPanel._splitParent(obj.name);
                         const def = await TM1Service.getInstance().getViewForDeploy(sourceInstance, cube, view);

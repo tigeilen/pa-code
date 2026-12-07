@@ -312,12 +312,13 @@ button.toggle.active { outline: 2px solid var(--accent); }
 /* Grid */
 .grid-wrap { flex: 1; overflow: auto; position: relative; }
 table.pivot { border-collapse: collapse; font-size: 12px; table-layout: fixed; }
-table.pivot th, table.pivot td { border: 1px solid var(--grid-line); padding: 2px 8px; white-space: nowrap; }
+table.pivot th, table.pivot td { border: 1px solid var(--grid-line); padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.pivot th { background: var(--header-bg); font-weight: 600; position: sticky; }
 table.pivot thead th { top: 0; z-index: 2; }
 table.pivot .corner { position: sticky; left: 0; top: 0; z-index: 3; background: var(--header-bg); }
-table.pivot .rowhead { position: sticky; left: 0; z-index: 1; text-align: left; }
-table.pivot td.cell { text-align: right; cursor: cell; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+table.pivot .rowhead { position: sticky; z-index: 1; text-align: left; }
+table.pivot .header-text, .rowhead-text, .cell-text { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.pivot td.cell { text-align: right; cursor: cell; user-select: none; max-width: 0; }
 table.pivot td.cell.selected { background: rgba(0,122,204,0.18); box-shadow: inset 0 0 0 1px var(--accent); }
 table.pivot td.cell.updateable:hover { background: var(--list-hover); }
 table.pivot td.cell.readonly { color: var(--desc); cursor: default; }
@@ -326,6 +327,8 @@ table.pivot td.cell.consolidated { font-weight: 600; }
 table.pivot tr.column-resizers th { height: 7px; min-height: 7px; padding: 0; border-top: 0; position: relative; }
 .column-resize-handle { position: absolute; top: -4px; right: -4px; width: 8px; height: 13px; cursor: col-resize; z-index: 5; }
 .column-resize-handle:hover, .column-resize-handle.dragging { background: var(--accent); opacity: 0.65; }
+.row-resize-handle { position: absolute; top: 0; right: -4px; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+.row-resize-handle:hover, .row-resize-handle.dragging { background: var(--accent); opacity: 0.65; }
 body.column-resizing, body.column-resizing * { cursor: col-resize !important; user-select: none !important; }
 .twisty { display: inline-block; width: 14px; text-align: center; cursor: pointer; opacity: 0.8; }
 .twisty.expanded { transform: rotate(90deg); }
@@ -541,8 +544,11 @@ const DEFAULT_DATA_COLUMN_WIDTH = 110;
 const MIN_DATA_COLUMN_WIDTH = 64;
 const MAX_DATA_COLUMN_WIDTH = 600;
 const ROW_HEADER_WIDTH = 160;
+const MIN_ROW_HEADER_WIDTH = 100;
+const MAX_ROW_HEADER_WIDTH = 500;
 const persistedWebviewState = vscode.getState() || {};
 S.columnWidths = persistedWebviewState.columnWidths || {};
+S.rowWidths = persistedWebviewState.rowWidths || {};
 let pendingSaveMdx = '';
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -820,6 +826,13 @@ function renderGrid(data){
             ? Math.max(MIN_DATA_COLUMN_WIDTH,Math.min(MAX_DATA_COLUMN_WIDTH,saved))
             : DEFAULT_DATA_COLUMN_WIDTH;
     });
+    const rowWidthKeys=S.rows.length ? S.rows : [''];
+    const rowWidths=rowWidthKeys.map(dimension=>{
+        const saved=Number(S.rowWidths[dimension]);
+        return Number.isFinite(saved)
+            ? Math.max(MIN_ROW_HEADER_WIDTH,Math.min(MAX_ROW_HEADER_WIDTH,saved))
+            : ROW_HEADER_WIDTH;
+    });
 
     const rowMaps=S.rows.map(dn=>{ const map=new Map(); (S.dims.get(dn).members||[]).forEach(m=>map.set(m.name,m)); return map; });
     const colMaps=S.cols.map(dn=>{ const map=new Map(); (S.dims.get(dn).members||[]).forEach(m=>map.set(m.name,m)); return map; });
@@ -833,16 +846,16 @@ function renderGrid(data){
     let colgroup=table.querySelector('colgroup');
     if(!colgroup){ colgroup=document.createElement('colgroup'); table.insertBefore(colgroup,table.firstChild); }
     colgroup.innerHTML=''
-        +Array.from({length:rowDepth},()=>'<col style="width:'+ROW_HEADER_WIDTH+'px">').join('')
+        +rowWidths.map((width,c)=>'<col data-row-col="'+c+'" style="width:'+width+'px">').join('')
         +columnWidths.map((width,c)=>'<col data-data-col="'+c+'" style="width:'+width+'px">').join('');
     table.dataset.rowDepth=String(rowDepth);
-    table.style.width=(rowDepth*ROW_HEADER_WIDTH+columnWidths.reduce((sum,width)=>sum+width,0))+'px';
+    table.style.width=(rowWidths.reduce((sum,width)=>sum+width,0)+columnWidths.reduce((sum,width)=>sum+width,0))+'px';
 
     const head=document.getElementById('pivotHead');
     let thead='';
     for(let level=0; level<colDepth; level++){
         thead+='<tr>';
-        if(level===0){ thead+='<th class="corner" rowspan="'+(colDepth+1)+'" colspan="'+rowDepth+'"></th>'; }
+        if(level===0){ thead+='<th class="corner" rowspan="'+colDepth+'" colspan="'+rowDepth+'"></th>'; }
         for(let c=0;c<colTuples.length;c++){
             const isStart = c===0 || !samePath(colPaths[c], colPaths[c-1], level);
             if(!isStart) continue;
@@ -855,11 +868,13 @@ function renderGrid(data){
             const twisty=(t===3)
                 ? '<span class="twisty '+((cm&&cm.expanded)?'expanded':'')+'" data-expand="'+esc(name)+'" data-dim="'+esc(dimName)+'">▶</span>'
                 : '';
-            thead+='<th colspan="'+span+'" data-col="'+c+'" data-dim="'+esc(dimName)+'" data-name="'+esc(name)+'" data-axis="col" data-cons="'+(t===3?'1':'0')+'">'+twisty+esc(disp(dimName,name))+'</th>';
+            const headerText=esc(disp(dimName,name));
+            thead+='<th colspan="'+span+'" title="'+headerText+'" data-col="'+c+'" data-dim="'+esc(dimName)+'" data-name="'+esc(name)+'" data-axis="col" data-cons="'+(t===3?'1':'0')+'"><span class="header-text">'+twisty+headerText+'</span></th>';
         }
         thead+='</tr>';
     }
     thead+='<tr class="column-resizers">'
+        +rowWidths.map((width,c)=>'<th data-resize-row="'+c+'" style="width:'+width+'px"><span class="row-resize-handle" data-resize-row="'+c+'" data-row-key="'+esc(rowWidthKeys[c])+'" title="Drag to resize row labels"></span></th>').join('')
         +columnWidths.map((width,c)=>'<th data-resize-col="'+c+'" style="width:'+width+'px"><span class="column-resize-handle" data-resize-col="'+c+'" data-column-key="'+esc(columnKeys[c])+'" title="Drag to resize column"></span></th>').join('')
         +'</tr>';
     head.innerHTML=thead;
@@ -883,7 +898,9 @@ function renderGrid(data){
             const twisty=(t===3)
                 ? '<span class="twisty '+((rm&&rm.expanded)?'expanded':'')+'" data-expand="'+esc(name)+'" data-dim="'+esc(dimName)+'">▶</span>'
                 : '<span class="twisty leaf"></span>';
-            html+='<th class="rowhead" rowspan="'+span+'" data-dim="'+esc(dimName)+'" data-name="'+esc(name)+'" data-axis="row" data-cons="'+(t===3?'1':'0')+'" style="padding-left:'+(6+depth*16)+'px">'+twisty+esc(disp(dimName,name))+'</th>';
+            const rowLabel=esc(disp(dimName,name));
+            const rowLeft=rowWidths.slice(0,rd).reduce((sum,width)=>sum+width,0);
+            html+='<th class="rowhead" rowspan="'+span+'" title="'+rowLabel+'" data-row-col="'+rd+'" data-dim="'+esc(dimName)+'" data-name="'+esc(name)+'" data-axis="row" data-cons="'+(t===3?'1':'0')+'" style="left:'+rowLeft+'px; width:'+rowWidths[rd]+'px; min-width:'+rowWidths[rd]+'px; max-width:'+rowWidths[rd]+'px; padding-left:'+(6+depth*16)+'px"><span class="rowhead-text">'+twisty+rowLabel+'</span></th>';
         }
         for(let c=0;c<numCols;c++){
             const ordinal=r*numCols+c;
@@ -901,7 +918,8 @@ function renderGrid(data){
             const titleHint=[ruleDerived?'Rule-calculated (read-only)':'',valueHint].filter(Boolean).join(' | ');
             const title=titleHint?' title="'+esc(titleHint)+'"':'';
             const width=columnWidths[c]||DEFAULT_DATA_COLUMN_WIDTH;
-            html+='<td class="'+cls+'"'+title+' data-r="'+r+'" data-c="'+c+'" data-raw="'+esc(fullValue)+'" style="min-width:'+width+'px; width:'+width+'px; max-width:'+width+'px;">'+esc(val)+'</td>';
+            const cellText=esc(val);
+            html+='<td class="'+cls+'"'+title+' data-r="'+r+'" data-c="'+c+'" data-raw="'+esc(fullValue)+'" style="min-width:'+width+'px; width:'+width+'px; max-width:'+width+'px;"><span class="cell-text">'+cellText+'</span></td>';
         }
         html+='</tr>';
     }
@@ -1232,13 +1250,15 @@ function setupColumnResizing(){
     grid.tabIndex=0;
     let resize=null;
     grid.addEventListener('mousedown',e=>{
-        const handle=e.target.closest('.column-resize-handle');
+        const handle=e.target.closest('.column-resize-handle, .row-resize-handle');
         if(!handle)return;
-        const c=+handle.dataset.resizeCol;
+        const isRow=handle.classList.contains('row-resize-handle');
+        const c=+(isRow?handle.dataset.resizeRow:handle.dataset.resizeCol);
         const th=handle.closest('th');
         resize={
+            isRow,
             c,
-            key:handle.dataset.columnKey,
+            key:isRow?handle.dataset.rowKey:handle.dataset.columnKey,
             startX:e.clientX,
             startWidth:th.getBoundingClientRect().width,
             handle
@@ -1250,29 +1270,55 @@ function setupColumnResizing(){
     });
     window.addEventListener('mousemove',e=>{
         if(!resize)return;
-        const width=Math.max(MIN_DATA_COLUMN_WIDTH,Math.min(MAX_DATA_COLUMN_WIDTH,Math.round(resize.startWidth+e.clientX-resize.startX)));
-        S.columnWidths[resize.key]=width;
         const table=document.getElementById('pivot');
-        const col=table.querySelector('col[data-data-col="'+resize.c+'"]');
-        if(col)col.style.width=width+'px';
-        const sizeCell=table.querySelector('th[data-resize-col="'+resize.c+'"]');
-        if(sizeCell)sizeCell.style.width=width+'px';
-        table.querySelectorAll('td.cell[data-c="'+resize.c+'"]').forEach(td=>{
-            td.style.minWidth=width+'px';
-            td.style.width=width+'px';
-            td.style.maxWidth=width+'px';
-        });
-        const rowDepth=Number(table.dataset.rowDepth)||1;
+        const width=resize.isRow
+            ? Math.max(MIN_ROW_HEADER_WIDTH,Math.min(MAX_ROW_HEADER_WIDTH,Math.round(resize.startWidth+e.clientX-resize.startX)))
+            : Math.max(MIN_DATA_COLUMN_WIDTH,Math.min(MAX_DATA_COLUMN_WIDTH,Math.round(resize.startWidth+e.clientX-resize.startX)));
+        if(resize.isRow){
+            S.rowWidths[resize.key]=width;
+            const col=table.querySelector('col[data-row-col="'+resize.c+'"]');
+            if(col)col.style.width=width+'px';
+            const sizeCell=table.querySelector('th[data-resize-row="'+resize.c+'"]');
+            if(sizeCell)sizeCell.style.width=width+'px';
+            table.querySelectorAll('th.rowhead[data-row-col="'+resize.c+'"]').forEach(th=>{
+                th.style.minWidth=width+'px';
+                th.style.width=width+'px';
+                th.style.maxWidth=width+'px';
+            });
+            const rowWidths=Array.from(table.querySelectorAll('col[data-row-col]'))
+                .map(item=>parseFloat(item.style.width)||ROW_HEADER_WIDTH);
+            let left=0;
+            rowWidths.forEach((rowWidth,index)=>{
+                table.querySelectorAll('th.rowhead[data-row-col="'+index+'"]').forEach(th=>{ th.style.left=left+'px'; });
+                left+=rowWidth;
+            });
+        } else {
+            S.columnWidths[resize.key]=width;
+            const col=table.querySelector('col[data-data-col="'+resize.c+'"]');
+            if(col)col.style.width=width+'px';
+            const sizeCell=table.querySelector('th[data-resize-col="'+resize.c+'"]');
+            if(sizeCell)sizeCell.style.width=width+'px';
+            table.querySelectorAll('td.cell[data-c="'+resize.c+'"]').forEach(td=>{
+                td.style.minWidth=width+'px';
+                td.style.width=width+'px';
+                td.style.maxWidth=width+'px';
+            });
+        }
+        const rowWidth=Array.from(table.querySelectorAll('col[data-row-col]'))
+            .reduce((sum,item)=>sum+(parseFloat(item.style.width)||ROW_HEADER_WIDTH),0);
         const dataWidth=Array.from(table.querySelectorAll('col[data-data-col]'))
             .reduce((sum,item)=>sum+(parseFloat(item.style.width)||DEFAULT_DATA_COLUMN_WIDTH),0);
-        table.style.width=(rowDepth*ROW_HEADER_WIDTH+dataWidth)+'px';
+        table.style.width=(rowWidth+dataWidth)+'px';
     });
     window.addEventListener('mouseup',()=>{
         if(!resize)return;
         resize.handle.classList.remove('dragging');
         document.body.classList.remove('column-resizing');
         resize=null;
-        vscode.setState(Object.assign({},vscode.getState()||{},{columnWidths:S.columnWidths}));
+        vscode.setState(Object.assign({},vscode.getState()||{},{
+            columnWidths:S.columnWidths,
+            rowWidths:S.rowWidths
+        }));
     });
 }
 

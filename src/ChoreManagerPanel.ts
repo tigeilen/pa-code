@@ -1064,10 +1064,15 @@ function saveChore() {
     if (!name) { showToast('Please enter a chore name.', true); return; }
 
     const startTimeStr = document.getElementById('choreStartTime').value;
+    const startTime = new Date(startTimeStr);
     const freqD = parseInt(document.getElementById('freqDays').value, 10) || 0;
     const freqH = parseInt(document.getElementById('freqHours').value, 10) || 0;
     const freqM = parseInt(document.getElementById('freqMinutes').value, 10) || 0;
     const freqS = parseInt(document.getElementById('freqSeconds').value, 10) || 0;
+
+    if (!startTimeStr || Number.isNaN(startTime.getTime())) {
+        showToast('Please enter a valid start time.', true); return;
+    }
 
     if (freqD === 0 && freqH === 0 && freqM === 0 && freqS === 0) {
         showToast('Please set a frequency greater than 0.', true); return;
@@ -1076,7 +1081,7 @@ function saveChore() {
     const body = {
         Name: name,
         Active: document.getElementById('choreActive').checked,
-        StartTime: { value: new Date(startTimeStr).toISOString() },
+        StartTime: startTime.toISOString(),
         Frequency: buildDuration(freqD, freqH, freqM, freqS),
         ExecutionMode: document.getElementById('choreExecMode').value,
         Tasks: tasks.map((t, i) => ({

@@ -3658,7 +3658,7 @@ export class TM1Service {
         }
         const odataType = String(data['@odata.type'] || '');
         if (/MDXView/i.test(odataType) || (data.MDX && !data.Columns)) {
-            return { isMdx: true, body: { '@odata.type': 'ibm.tm1.api.v1.MDXView', Name: viewName, MDX: data.MDX } };
+            return { isMdx: true, body: { '@odata.type': '#ibm.tm1.api.v1.MDXView', Name: viewName, MDX: data.MDX } };
         }
         // @odata.bind values are JSON strings parsed by TM1 as OData paths — the
         // names must be RAW (only single quotes doubled). Percent-encoding here

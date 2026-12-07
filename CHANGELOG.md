@@ -6,6 +6,17 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+## [3.10.1] - 2026-12-07
+
+### Changed
+- **Cube Viewer row labels can now be resized.** Each row dimension has its own drag handle, and the selected widths are remembered across refreshes so long element names can be displayed without overlap.
+- **Deployment now handles optional TM1 Sandbox dimensions** (#21). Cubes can be deployed from a source with Sandbox enabled to a target without the Sandbox dimension; required missing dimensions are reported explicitly.
+
+### Fixes
+- **Long Cube Viewer headers no longer overlap adjacent cells.** Row labels, column headers and data cells use fixed-width ellipsis rendering with their full text available on hover.
+- **MDX views can be deployed correctly** (#20). Deployment now uses the correct OData type for MDX view creation.
+- **Chore creation now sends the start time in the format expected by TM1.** The `StartTime` value is sent directly as an ISO date-time string instead of an object, preventing the `DateTimeOffset` payload error when creating or updating a chore.
+
 ## [3.10.0] - 2026-12-03
 
 ### Features

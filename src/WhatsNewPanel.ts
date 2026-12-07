@@ -651,6 +651,36 @@ code { background: rgba(127,127,127,0.18); padding:1px 5px; border-radius:4px; f
             </div>
         </section>
 
+        <!-- SLIDE 13 (headline: 3.10.1) -->
+        <section class="slide">
+            <div class="wrap">
+                <div class="hero">
+                    <span class="pill">VERSION 3.10.1</span>
+                    <h1>🛠️ Cube Viewer &amp; deployment refinements</h1>
+                    <p>Cleaner long labels, adjustable row headers, reliable chore creation and more robust TM1 deployments.</p>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">📊</span> Professional Cube Viewer headers</h2>
+                    <ul>
+                        <li>Long row labels, column headers and cell values are now <strong>clipped with an ellipsis</strong> instead of overlapping neighboring cells.</li>
+                        <li>The complete text remains available on hover.</li>
+                        <li>Each row dimension now has its own <strong>resizable header width</strong>, remembered across refreshes.</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h2><span class="emoji">🚚</span> More reliable deployments</h2>
+                    <ul>
+                        <li><strong>MDX views</strong> are created with the correct TM1 OData type (#20).</li>
+                        <li>Cubes can be deployed to targets without the optional <strong>Sandbox dimension</strong>; genuinely missing required dimensions are reported clearly (#21).</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h2><span class="emoji">⏱️</span> Chore creation fixed</h2>
+                    <p>The Chore Manager now sends start times as the ISO date-time value expected by TM1 and validates invalid input before submitting it.</p>
+                </div>
+            </div>
+        </section>
+
     </div>
 </div>
 <div class="hint">Use ‹ / › or your arrow keys to browse between versions · Reopen anytime via <code>PA-Code: What's New</code></div>
