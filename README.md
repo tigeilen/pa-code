@@ -77,7 +77,7 @@ Database discovery uses the following fallback order: the authenticated PAW `/ap
 After setup, right-click the PAW REST environment and open the **PAW API Feature Center**. Its pages provide the following workflows:
 
 - **Connection Guide** — OAuth prerequisites and the setup checklist.
-- **Overview & Health** — PAW Ping/Health, TM1 database discovery and content capabilities.
+- **Overview & Availability** — PAW API availability derived from documented endpoint families, TM1 database discovery and content capabilities.
 - **Databases & Backups** — database status, start/stop/restart, force-stop, TM1 12 provisioning, backup listing, creation, download and deletion.
 - **Content & Permissions** — Shared/Personal/User content, folder navigation, asset payloads, imports, deletion, explicit/effective permissions, principal lookup and bulk copy/move/delete/ACL actions.
 - **Users** — listing, details, create/edit/delete, memberships, environments, profile, roles, activation state and CSV import/export.
@@ -87,7 +87,7 @@ After setup, right-click the PAW REST environment and open the **PAW API Feature
 
 Read responses are shown as action results, with list responses rendered as tables. Select a table row before opening a related action to prefill common database, asset, user or group identifiers. JSON and CSV responses can be copied or saved, while backup responses are saved as binary files. Every destructive action requires both a typed value and a separate confirmation.
 
-When the Feature Center opens, it probes PAW health, discovery, Content, database administration and user/group administration. Unsupported or unauthorized feature areas are marked and their actions are disabled instead of failing later with an unexplained response.
+When the Feature Center opens, it probes the documented discovery, Content, database administration and user/group administration APIs. Overall PAW API availability is derived from these results rather than an undocumented health route. Unsupported or unauthorized feature areas are marked and their actions are disabled instead of failing later with an unexplained response.
 
 > **Required PAW level**: Content APIs require PAW 3.1.8+ or 2.1.21+. Database management generally requires 3.1.11+/2.1.24+, and user/group administration generally requires 3.1.12+/2.1.25+. The Feature Center reports the actual HTTP error if an endpoint is unavailable or the signed-in user lacks permission. Unstable migration APIs, `SimulateCrash`, and unverified collection paths are intentionally not exposed as standard actions.
 

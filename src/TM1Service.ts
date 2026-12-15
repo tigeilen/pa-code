@@ -4085,8 +4085,7 @@ export class TM1Service {
         authHeader: string,
         security: PawConnectionSecurity = {}
     ): Promise<PawCapabilityMatrix> {
-        const probes: Record<PawCapabilityId, string> = {
-            health: '/api/v1/Ping',
+        const probes: Record<Exclude<PawCapabilityId, 'health'>, string> = {
             discovery: '/api/v1/tm1/Servers',
             content: '/api/v1/content/assettypes',
             databases: '/api/v1/databases',
@@ -4109,7 +4108,15 @@ export class TM1Service {
                 return [id, { supported: false, message: error.message }] as const;
             }
         }));
-        return Object.fromEntries(results) as PawCapabilityMatrix;
+        const capabilities = Object.fromEntries(results) as Omit<PawCapabilityMatrix, 'health'>;
+        const available = Object.values(capabilities).find(capability => capability.supported)
+            || Object.values(capabilities).find(capability => capability.status === 403);
+        return {
+            health: available
+                ? { supported: true, status: available.status }
+                : { supported: false, message: 'No documented PAW API family was reachable.' },
+            ...capabilities
+        };
     }
 
     /**

@@ -206,8 +206,7 @@ export class PawRestPanel {
             <div>
                 <label for="preset">Documented endpoint</label>
                 <select id="preset">
-                    <option value="GET|/api/v1/Ping">PAW: Ping</option>
-                    <option value="GET|/api/v1/health">PAW: Health</option>
+                    <option value="GET|/api/v1/content/assettypes">PAW: Content capabilities</option>
                     <option value="GET|/api/v1/tm1/Servers">Databases: List TM1 servers</option>
                     <option value="GET|/api/v1/content/assets(path='shared')/assets">Content: Shared assets</option>
                     <option value="GET|/api/v1/content/assets(path='personal')/assets">Content: Personal assets</option>
@@ -228,7 +227,7 @@ export class PawRestPanel {
             </div>
             <div>
                 <label for="path">PAW API path</label>
-                <input id="path" value="/api/v1/Ping" spellcheck="false">
+                <input id="path" value="/api/v1/content/assettypes" spellcheck="false">
             </div>
             <button id="send">Send request</button>
         </div>

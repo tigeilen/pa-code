@@ -390,7 +390,6 @@ export class PawFeaturePanel {
         if (operation.group === 'content') return capabilities.content;
         if (operation.group === 'databases') return capabilities.databases;
         if (operation.group === 'users' || operation.group === 'groups' || operation.group === 'administration') return capabilities.useradmin;
-        if (operation.id === 'ping' || operation.id === 'health') return capabilities.health;
         if (operation.id === 'tm1Servers') return capabilities.discovery;
         if (operation.id === 'contentTypes') return capabilities.content;
         return null;
@@ -406,7 +405,7 @@ export class PawFeaturePanel {
             container.innerHTML = '<span class="capability error">Capability check failed: ' + escapeHtml(capabilityError) + '</span>';
             return;
         }
-        const labels = { health: 'PAW health', discovery: 'TM1 discovery', content: 'Content', databases: 'Database admin', useradmin: 'User/group admin' };
+        const labels = { health: 'PAW API access', discovery: 'TM1 discovery', content: 'Content', databases: 'Database admin', useradmin: 'User/group admin' };
         container.innerHTML = Object.entries(capabilities).map(entry => '<span class="capability ' + (entry[1].supported ? 'ok' : 'error') + '" title="' + escapeHtml(entry[1].message || '') + '">' + (entry[1].supported ? '✓ ' : '✕ ') + escapeHtml(labels[entry[0]] || entry[0]) + '</span>').join('');
     }
     function selectOperation(id) {

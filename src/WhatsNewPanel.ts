@@ -706,7 +706,7 @@ ${christmasEnabled ? '<div class="snow" id="snow"></div>' : ''}
                     <p class="sub">Secure OAuth access to PAW-connected TM1 databases and PAW administration</p>
                     <ul>
                         <li>Sign in through PAW with <strong>OAuth Authorization Code and PKCE</strong>, then discover and open the connected TM1 databases.</li>
-                        <li>Manage documented PAW APIs for health, databases, backups, content, permissions, users, groups, roles, environments and quota from dedicated screens.</li>
+                        <li>Manage documented PAW APIs for availability, databases, backups, content, permissions, users, groups, roles, environments and quota from dedicated screens.</li>
                         <li>PAW connections validate TLS certificates by default and support an internal CA, capability checks and resilient database-discovery fallbacks.</li>
                     </ul>
                 </div>

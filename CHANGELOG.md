@@ -12,6 +12,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - **PAW REST security and compatibility hardening.** The new PAW connection validates certificates by default, supports an optional internal CA or explicit development-only certificate bypass, uses OAuth Authorization Code with PKCE S256, probes supported PAW API families, disables unavailable Feature Center actions, and falls back from PAW database discovery to an optional Admin Host, manual database list, or fixed database. These settings apply only to the PAW REST connection type.
 - **PA-Code Christmas Edition.** Enabled by default and optional via `pa-code.christmasEdition.enabled`, the seasonal mode animates process execution with rotating Christmas messages, replaces process success, warning and failure notifications with festive alternatives, adds a winter greeting, and brings snowfall and seasonal styling to the new What's New page. Turning it off restores the standard PA-Code experience.
 
+### Fixes
+- **PAW SaaS availability no longer reports false 404 health errors.** The Feature Center no longer calls the undocumented `/api/v1/Ping` and `/api/v1/health` routes. Its PAW API availability indicator is derived from the documented API families instead, while TM1 discovery and content capability checks remain directly executable.
+
 ## [3.10.1] - 2026-12-07
 
 ### Changed

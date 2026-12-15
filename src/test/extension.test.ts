@@ -170,6 +170,9 @@ suite('PAW REST request validation', () => {
 				assert.ok(parameterNames.has(placeholder[1]), `Missing parameter ${placeholder[1]} for ${operation.id}`);
 			}
 		}
+		assert.ok(!operationIds.includes('ping'));
+		assert.ok(!operationIds.includes('health'));
+		assert.ok(!PAW_FEATURE_OPERATIONS.some(operation => /^\/api\/v1\/(?:Ping|health)$/i.test(operation.path)));
 	});
 
 	test('uses the RFC 7636 PKCE S256 challenge', () => {

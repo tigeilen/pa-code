@@ -39,7 +39,7 @@ export interface PawFeatureGroup {
 
 export const PAW_FEATURE_GROUPS: PawFeatureGroup[] = [
     { id: 'setup', title: 'Connection Guide', icon: 'book', description: 'OAuth prerequisites and a step-by-step PAW REST setup checklist.' },
-    { id: 'overview', title: 'Overview & Health', icon: 'pulse', description: 'Connection status, PAW health and endpoint availability.' },
+    { id: 'overview', title: 'Overview & Availability', icon: 'pulse', description: 'PAW API access and availability of documented endpoint families.' },
     { id: 'databases', title: 'Databases & Backups', icon: 'database', description: 'Inspect and operate PAW-managed databases, TM1 12 provisioning and backups.' },
     { id: 'content', title: 'Content & Permissions', icon: 'folder-library', description: 'Browse Workspace assets, inspect content, manage permissions and run bulk operations.' },
     { id: 'users', title: 'Users', icon: 'account', description: 'User lifecycle, roles, state, memberships, environments and CSV transfer.' },
@@ -51,8 +51,6 @@ export const PAW_FEATURE_GROUPS: PawFeatureGroup[] = [
 const p = (name: string, label: string, required = true, placeholder = ''): PawFeatureParameter => ({ name, label, required, placeholder });
 
 export const PAW_FEATURE_OPERATIONS: PawFeatureOperation[] = [
-    { id: 'ping', group: 'overview', title: 'Ping PAW', description: 'Tests whether the configured Workspace endpoint is reachable.', method: 'GET', path: '/api/v1/Ping', risk: 'read', minimumVersion: 'PAW 2.1.21 / 3.1.8+' },
-    { id: 'health', group: 'overview', title: 'PAW health response', description: 'Returns the generic PAW health response. Its schema depends on the installed PAW release.', method: 'GET', path: '/api/v1/health', risk: 'read', note: 'Use this as a reachability indicator, not as a detailed monitoring contract.' },
     { id: 'tm1Servers', group: 'overview', title: 'TM1 server discovery', description: 'Lists TM1 databases exposed through this PAW environment.', method: 'GET', path: '/api/v1/tm1/Servers', risk: 'read' },
     { id: 'contentTypes', group: 'overview', title: 'Content capabilities', description: 'Lists asset types supported by this PAW release.', method: 'GET', path: '/api/v1/content/assettypes', risk: 'read', minimumVersion: 'PAW 2.1.21 / 3.1.8+' },
 
