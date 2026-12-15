@@ -78,6 +78,19 @@ export class CelebrationPanel {
         '\u2728 \uD83C\uDF86 \u2728'
     ];
     private static readonly CHRISTMAS_FRAMES = ['🎄', '🎁', '❄️', '✨', '🎅', '🎄 🎁 ❄️'];
+    private static readonly CHRISTMAS_RUNNING_MESSAGES = [
+        '🎄 Checking the process list twice',
+        '🛷 Sending data through the model',
+        '🎁 Wrapping the results',
+        '❄️ Keeping the cubes cool',
+        '✨ Adding a little TM1 magic',
+        '🎅 The process elves are still working'
+    ];
+
+    public static christmasProcessProgressMessage(frameIndex: number, timeStr: string): string {
+        const index = Math.abs(Math.trunc(frameIndex)) % CelebrationPanel.CHRISTMAS_RUNNING_MESSAGES.length;
+        return `${CelebrationPanel.CHRISTMAS_RUNNING_MESSAGES[index]} · ${timeStr}`;
+    }
 
     /** Short animated toast (balloons or fireworks). The frame animation always
      *  takes the same total time regardless of frame count; when it finishes a

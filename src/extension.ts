@@ -1356,9 +1356,12 @@ export function activate(context: vscode.ExtensionContext) {
 
     // --- COMMAND: EXECUTE PROCESS CORE LOGIC ---
     const doExecuteProcess = async (environmentName: string, instanceName: string, serverRealName: string, processName: string, parameters: any[] = []) => {
+        const christmasEdition = vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true);
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
-            title: `Executing '${processName}' on ${serverRealName}`,
+            title: christmasEdition
+                ? `🎄 Running '${processName}' on ${serverRealName}`
+                : `Executing '${processName}' on ${serverRealName}`,
             cancellable: true
         }, async (progress, token) => {
             const startTime = Date.now();
@@ -1370,7 +1373,8 @@ export function activate(context: vscode.ExtensionContext) {
             }
 
             // Real-time elapsed timer
-            const timer = setInterval(() => {
+            let christmasFrame = 0;
+            const reportElapsed = () => {
                 const elapsed = Date.now() - startTime;
                 const totalSec = Math.floor(elapsed / 1000);
                 const mins = Math.floor(totalSec / 60);
@@ -1378,8 +1382,14 @@ export function activate(context: vscode.ExtensionContext) {
                 const timeStr = mins > 0
                     ? `${mins}:${secs.toString().padStart(2, '0')}`
                     : `0:${secs.toString().padStart(2, '0')}`;
-                progress.report({ message: `(${timeStr})` });
-            }, 1000);
+                progress.report({
+                    message: christmasEdition
+                        ? CelebrationPanel.christmasProcessProgressMessage(christmasFrame++, timeStr)
+                        : `(${timeStr})`
+                });
+            };
+            reportElapsed();
+            const timer = setInterval(reportElapsed, christmasEdition ? 800 : 1000);
 
             // Handle cancellation
             let cancelled = false;
@@ -1388,9 +1398,13 @@ export function activate(context: vscode.ExtensionContext) {
                 controller.abort();
                 try {
                     await TM1Service.getInstance().cancelProcessExecution(instanceName, processName);
-                    vscode.window.showWarningMessage(`Process '${processName}' was cancelled.`);
+                    vscode.window.showWarningMessage(christmasEdition
+                        ? `🛷 Process '${processName}' was cancelled. The sleigh returned safely — you can send it out again whenever you're ready.`
+                        : `Process '${processName}' was cancelled.`);
                 } catch (cancelErr: any) {
-                    vscode.window.showErrorMessage(`Failed to cancel '${processName}': ${cancelErr.message}`);
+                    vscode.window.showErrorMessage(christmasEdition
+                        ? `🧣 Process '${processName}' could not be cancelled: ${cancelErr.message}. Keep warm and check the server before trying again.`
+                        : `Failed to cancel '${processName}': ${cancelErr.message}`);
                 }
             });
 
@@ -1468,9 +1482,14 @@ export function activate(context: vscode.ExtensionContext) {
                 const offerLog = (p: Thenable<string | undefined>) => { p.then(c => { if (c === 'Show Log') { void openLog(); } }); };
 
                 if (ok) {
+                    if (christmasEdition) {
+                        const base = CelebrationPanel.successMessage(processName, timeStr);
+                        offerLog(logFilePath
+                            ? vscode.window.showInformationMessage(`${base}${messageStr}`, 'Show Log')
+                            : vscode.window.showInformationMessage(`${base}${messageStr}`));
                     // When the opt-in celebration is on it becomes the SOLE success toast
                     // (animated), so it isn't masked by a second, plain notification.
-                    if (vscode.workspace.getConfiguration('pa-code').get<boolean>('delight.celebrateProcessSuccess', false)) {
+                    } else if (vscode.workspace.getConfiguration('pa-code').get<boolean>('delight.celebrateProcessSuccess', false)) {
                         CelebrationPanel.celebrateProcessSuccess(processName, timeStr);
                         if (messageStr) { vscode.window.showInformationMessage(`Process '${processName}'${messageStr}`); }
                     } else {
@@ -1500,7 +1519,9 @@ export function activate(context: vscode.ExtensionContext) {
                 if (cancelled || e.message === "PROCESS_CANCELLED") {
                     return;
                 }
-                vscode.window.showErrorMessage(e.message);
+                vscode.window.showErrorMessage(christmasEdition
+                    ? `🎅 Process '${processName}' could not finish: ${e.message}. Even Santa needs a second attempt sometimes — check the details and try again.`
+                    : e.message);
             }
         });
     };
@@ -1611,9 +1632,12 @@ export function activate(context: vscode.ExtensionContext) {
         const pullSkipped: { label: string; reason: string; write: () => void }[] = [];
 
         const personality = vscode.workspace.getConfiguration('pa-code').get<boolean>('delight.progressPersonality', true);
+        const christmasEdition = vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true);
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
-            title: personality ? `☕ Rounding up ${serverRealName}…` : `Synchronizing ${serverRealName}...`,
+            title: christmasEdition
+                ? `🛷 Gathering ${serverRealName} for the Christmas workshop…`
+                : personality ? `☕ Rounding up ${serverRealName}…` : `Synchronizing ${serverRealName}...`,
             cancellable: false
         }, async (progress) => {
             try {
@@ -1632,7 +1656,9 @@ export function activate(context: vscode.ExtensionContext) {
                 }
 
                 // 1. Prozesse laden
-                progress.report({ message: personality ? 'Fetching your processes… 🧰' : 'Loading processes...' });
+                progress.report({ message: christmasEdition
+                    ? '🎁 Packing your processes…'
+                    : personality ? 'Fetching your processes… 🧰' : 'Loading processes...' });
                 const allProcs = await TM1Service.getInstance().getAllProcessesDetails(instanceName, typeArg);
                 const procDir = path.join(rootPath, envConfig.folder, serverRealName, 'Processes');
                 const ctrlProcDir = path.join(rootPath, envConfig.folder, serverRealName, 'Control Processes');
@@ -1674,7 +1700,9 @@ export function activate(context: vscode.ExtensionContext) {
                 }
 
                 // 2. Rules laden
-                progress.report({ message: personality ? 'Rounding up the rules… 📜' : 'Loading rules...' });
+                progress.report({ message: christmasEdition
+                    ? '📜 Checking the rules list twice…'
+                    : personality ? 'Rounding up the rules… 📜' : 'Loading rules...' });
                 const allRules = await TM1Service.getInstance().getAllRulesDetails(instanceName, typeArg);
                 const ruleDir = path.join(rootPath, envConfig.folder, serverRealName, 'Rules');
                 const ctrlRuleDir = path.join(rootPath, envConfig.folder, serverRealName, 'Control Rules');

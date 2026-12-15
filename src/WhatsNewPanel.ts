@@ -101,9 +101,9 @@ ${christmasEnabled ? '<div class="snow" id="snow"></div>' : ''}
         <section class="slide">
             <div class="wrap">
                 <div class="hero">
-                    <span class="pill">${christmasEnabled ? 'CHRISTMAS EDITION' : 'VERSION 3.1.0'}</span>
-                    <h1 class="${christmasEnabled ? 'festive' : ''}">${christmasEnabled ? '🎄 PA-Code wishes you a Merry Christmas' : 'PAW-Style Data Modeling'}</h1>
-                    <p>${christmasEnabled ? 'May your TM1 models be merry, your data festive, and your new year bright.' : 'A full Data Model Explorer with a Subset Editor and a Cube Viewer — right inside VS Code.'}</p>
+                    <span class="pill">VERSION 3.1.0</span>
+                    <h1>PAW-Style Data Modeling</h1>
+                    <p>A full Data Model Explorer with a Subset Editor and a Cube Viewer — right inside VS Code.</p>
                 </div>
                 <div class="card">
                     <h2><span class="emoji">🌳</span> Data Model Explorer</h2>
@@ -689,6 +689,39 @@ ${christmasEnabled ? '<div class="snow" id="snow"></div>' : ''}
                 <div class="card">
                     <h2><span class="emoji">⏱️</span> Chore creation fixed</h2>
                     <p>The Chore Manager now sends start times as the ISO date-time value expected by TM1 and validates invalid input before submitting it.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- SLIDE 14 (next release) -->
+        <section class="slide">
+            <div class="wrap">
+                <div class="hero">
+                    <span class="pill">${christmasEnabled ? 'CHRISTMAS EDITION · NEXT RELEASE' : `NEXT RELEASE · ${escapeHtml(version)}`}</span>
+                    <h1 class="${christmasEnabled ? 'festive' : ''}">${christmasEnabled ? `🎄 ${heading}` : 'PAW REST & Christmas Edition'}</h1>
+                    <p>${christmasEnabled ? 'May your cubes be merry, your rules be bright, and every process find its way through the snow.' : 'Connect through PAW REST and optionally add a festive touch to your PA-Code experience.'}</p>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">🔌</span> PAW REST connection &amp; Feature Center</h2>
+                    <p class="sub">Secure OAuth access to PAW-connected TM1 databases and PAW administration</p>
+                    <ul>
+                        <li>Sign in through PAW with <strong>OAuth Authorization Code and PKCE</strong>, then discover and open the connected TM1 databases.</li>
+                        <li>Manage documented PAW APIs for health, databases, backups, content, permissions, users, groups, roles, environments and quota from dedicated screens.</li>
+                        <li>PAW connections validate TLS certificates by default and support an internal CA, capability checks and resilient database-discovery fallbacks.</li>
+                    </ul>
+                </div>
+                <div class="card feature">
+                    <h2><span class="emoji">🎅</span> Christmas Edition</h2>
+                    <p class="sub">Enabled by default and fully optional</p>
+                    <ul>
+                        <li>Running processes cycle through <strong>festive progress animations</strong>, followed by process-aware Christmas success, warning or encouraging failure messages.</li>
+                        <li>The What's New page comes alive with <strong>falling snow and seasonal colors</strong>.</li>
+                        <li>Prefer the classic experience? Turn off <code>pa-code.christmasEdition.enabled</code> in Settings at any time.</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h2><span class="emoji">🎁</span> A message from PA-Code</h2>
+                    <p>Thank you for building, modeling and improving with PA-Code. We wish you and your family a Merry Christmas and a happy, healthy New Year!</p>
                 </div>
             </div>
         </section>

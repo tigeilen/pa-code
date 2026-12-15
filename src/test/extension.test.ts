@@ -12,6 +12,8 @@ import { PAW_FEATURE_GROUPS, PAW_FEATURE_OPERATIONS, getPawFeatureOperation, res
 import { getPawTlsOptions, pawRequestConfig } from '../PawHttpClient';
 import { createPawPkceChallenge } from '../PawOAuthService';
 import { resolvePawApiUrl } from '../TM1Service';
+import { CelebrationPanel } from '../CelebrationPanel';
+import { WhatsNewPanel } from '../WhatsNewPanel';
 
 suite('Extension Test Suite', () => {
 	vscode.window.showInformationMessage('Start all tests.');
@@ -100,6 +102,34 @@ suite('PAW REST request validation', () => {
 			resolvePawApiUrl('https://paw.example.com/api/v1/', '/api/v1/content/users?$top=5'),
 			'https://paw.example.com/api/v1/content/users?$top=5'
 		);
+	});
+
+	suite('Christmas Edition', () => {
+		test('is enabled by default in the extension manifest', () => {
+			const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+			assert.strictEqual(manifest.contributes.configuration.properties['pa-code.christmasEdition.enabled'].default, true);
+		});
+
+		test('cycles festive process progress messages with elapsed time', () => {
+			const first = CelebrationPanel.christmasProcessProgressMessage(0, '0:00');
+			const second = CelebrationPanel.christmasProcessProgressMessage(1, '0:01');
+			const wrapped = CelebrationPanel.christmasProcessProgressMessage(6, '0:06');
+			assert.match(first, /🎄.*0:00/);
+			assert.match(second, /🛷.*0:01/);
+			assert.strictEqual(wrapped.replace('0:06', '0:00'), first);
+		});
+
+		test('renders the Christmas release as the newest animated Whats New slide', () => {
+			const render = Reflect.get(WhatsNewPanel, 'html') as (version: string, christmasEnabled: boolean) => string;
+			const html = render('3.11.0', true);
+			assert.match(html, /CHRISTMAS EDITION · NEXT RELEASE/);
+			assert.match(html, /PAW REST connection &amp; Feature Center/);
+			assert.match(html, /pa-code\.christmasEdition\.enabled/);
+			assert.match(html, /class="snow"/);
+			const script = html.match(/<script>([\s\S]*?)<\/script>/);
+			assert.ok(script);
+			assert.doesNotThrow(() => new Function(script[1]));
+		});
 	});
 
 	test('rejects absolute and non-API paths', () => {
