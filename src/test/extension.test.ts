@@ -111,6 +111,7 @@ suite('PAW REST request validation', () => {
 		});
 
 		test('cycles festive process progress messages with elapsed time', () => {
+			assert.strictEqual(CelebrationPanel.CHRISTMAS_PROGRESS_INTERVAL_MS, 2000);
 			const first = CelebrationPanel.christmasProcessProgressMessage(0, '0:00');
 			const second = CelebrationPanel.christmasProcessProgressMessage(1, '0:01');
 			const wrapped = CelebrationPanel.christmasProcessProgressMessage(6, '0:06');

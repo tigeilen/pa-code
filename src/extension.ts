@@ -1389,7 +1389,10 @@ export function activate(context: vscode.ExtensionContext) {
                 });
             };
             reportElapsed();
-            const timer = setInterval(reportElapsed, christmasEdition ? 800 : 1000);
+            const timer = setInterval(
+                reportElapsed,
+                christmasEdition ? CelebrationPanel.CHRISTMAS_PROGRESS_INTERVAL_MS : 1000
+            );
 
             // Handle cancellation
             let cancelled = false;
