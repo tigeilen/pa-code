@@ -40,6 +40,7 @@ import { RecentItemsProvider, FavoritesProvider, QuickActionsProvider, ActivityB
 import { ProxyHelper } from './ProxyHelper';
 import { WhatsNewPanel } from './WhatsNewPanel';
 import { OAuthSessionManager } from './OAuthSessionManager';
+import { PawFeaturePanel } from './PawFeaturePanel';
 import { Tm1McpServer } from './mcp/Tm1McpServer';
 import { TM1FoldingProvider } from './TM1FoldingProvider';
 import { ProcessBaseline, SyncKind } from './ProcessBaseline';
@@ -548,7 +549,18 @@ export function activate(context: vscode.ExtensionContext) {
 
         if (!envConfig) return;
 
-        // --- OAuth (PAW) flow: handled before the classic REST-URL path ---
+        // PAW REST must never fall through to the classic host/port connection
+        // path, even if an old or hand-edited config omitted authMethod.
+        if (envConfig.connectionType === 'pawRest') {
+            if (envConfig.authMethod && envConfig.authMethod !== 'OAuth') {
+                vscode.window.showErrorMessage(`${environmentName} uses PAW REST and must use OAuth authentication. Open Settings to correct the connection.`);
+                return;
+            }
+            await connectViaOAuth(envConfig, instanceName, serverRealName, environmentName, processProvider, askPullAllAfterConnect);
+            return;
+        }
+
+        // Other OAuth-capable connection types retain their existing behavior.
         if (envConfig.authMethod === 'OAuth') {
             await connectViaOAuth(envConfig, instanceName, serverRealName, environmentName, processProvider, askPullAllAfterConnect);
             return;
@@ -2354,6 +2366,12 @@ export function activate(context: vscode.ExtensionContext) {
         });
     });
 
+    // --- COMMAND: PAW API FEATURE CENTER ---
+    let pawRestExplorerCmd = vscode.commands.registerCommand('pa-code.pawRestExplorer', async (item?: TM1TreeItem | string) => {
+        const environmentName = typeof item === 'string' ? item : item?.environmentName;
+        await PawFeaturePanel.render(environmentName);
+    });
+
     // --- COMMAND: PUSH TO TM1 (FROM EXPLORER) ---
     let pushToTM1Cmd = vscode.commands.registerCommand('pa-code.pushToTM1', async (uri: vscode.Uri) => {
         if (!uri) return;
@@ -3160,7 +3178,7 @@ export function activate(context: vscode.ExtensionContext) {
     }, 1200000);
 
     // WICHTIG: disconnectCmd zu subscriptions hinzufügen
-    context.subscriptions.push(connectCmd, disconnectCmd, refreshCmd, createProcessCmd, openProcessCmd, deleteProcessCmd, renameProcessCmd, copyProcessCmd, publishChangedFilesCmd, pullAllCmd, saveListener, searchCmd, clearSearchCmd, folderSearchCmd, clearFolderSearchCmd, openRuleCmd, createRuleCmd, checkRuleSyntaxCmd, executeProcessCmd, executeProcessByLensCmd, settingsCmd, viewLogCmd, showProxyLogCmd, whatsNewCmd, clearOAuthCredentialsCmd, oauthSignInCmd, pushToTM1Cmd, codeLensDisposable, tm1LineStatusBar, gotoTM1LineCmd, jumpHighlightDecoration, jumpToLineCmd, formatterDisposable, completionDisposable, functionSnippetDisposable, hoverDisposable, debugFactoryDisposable, debugConfigDisposable, debugProcessByLensCmd, manageConfigCmd, viewThreadsCmd, viewTIConsoleCmd, shortcutTIConsoleCmd, impersonateUserCmd, stopImpersonatingCmd, fileManagerCmd, insertFunctionCmd, searchFunctionsCmd, clearFunctionSearchCmd, deploymentCmd, instanceHubCmd, shortcutSearchCmd, shortcutCreateProcessCmd, shortcutPullAllCmd, shortcutServerLogCmd, shortcutThreadViewerCmd, shortcutDeploymentCmd, securityPanelCmd, addFavoriteCmd, copyObjectNameCmd, addFavoriteFromEditorCmd, removeFavoriteCmd, clearRecentItemsCmd, executeWithLastParamsCmd, bulkDeleteCmd, mdxWizardCmd, subsetEditorCmd, processLineageCmd, ruleLineageCmd, openCubeViewCmd, openCubeViewerCmd, choreManagerCmd, processPropertiesCmd, tm1DiagnosticCollection, tiDeleteWatcher, { dispose: () => clearInterval(sessionCheckTimer) });
+    context.subscriptions.push(connectCmd, disconnectCmd, refreshCmd, createProcessCmd, openProcessCmd, deleteProcessCmd, renameProcessCmd, copyProcessCmd, publishChangedFilesCmd, pullAllCmd, saveListener, searchCmd, clearSearchCmd, folderSearchCmd, clearFolderSearchCmd, openRuleCmd, createRuleCmd, checkRuleSyntaxCmd, executeProcessCmd, executeProcessByLensCmd, settingsCmd, viewLogCmd, showProxyLogCmd, whatsNewCmd, clearOAuthCredentialsCmd, oauthSignInCmd, pawRestExplorerCmd, pushToTM1Cmd, codeLensDisposable, tm1LineStatusBar, gotoTM1LineCmd, jumpHighlightDecoration, jumpToLineCmd, formatterDisposable, completionDisposable, functionSnippetDisposable, hoverDisposable, debugFactoryDisposable, debugConfigDisposable, debugProcessByLensCmd, manageConfigCmd, viewThreadsCmd, viewTIConsoleCmd, shortcutTIConsoleCmd, impersonateUserCmd, stopImpersonatingCmd, fileManagerCmd, insertFunctionCmd, searchFunctionsCmd, clearFunctionSearchCmd, deploymentCmd, instanceHubCmd, shortcutSearchCmd, shortcutCreateProcessCmd, shortcutPullAllCmd, shortcutServerLogCmd, shortcutThreadViewerCmd, shortcutDeploymentCmd, securityPanelCmd, addFavoriteCmd, copyObjectNameCmd, addFavoriteFromEditorCmd, removeFavoriteCmd, clearRecentItemsCmd, executeWithLastParamsCmd, bulkDeleteCmd, mdxWizardCmd, subsetEditorCmd, processLineageCmd, ruleLineageCmd, openCubeViewCmd, openCubeViewerCmd, choreManagerCmd, processPropertiesCmd, tm1DiagnosticCollection, tiDeleteWatcher, { dispose: () => clearInterval(sessionCheckTimer) });
 }
 
 export function deactivate() { }
@@ -3211,7 +3229,14 @@ async function connectViaOAuth(
 
             progress.report({ message: `Connecting to ${database}…` });
             const restBase = tm1.buildPawTm1Base(envConfig.oauthPawUrl, database);
-            await tm1.setConnectionWithOAuth(instanceName, restBase, authHeader, envConfig.timeout, environmentName);
+            await tm1.setConnectionWithOAuth(
+                instanceName,
+                restBase,
+                authHeader,
+                envConfig.timeout,
+                environmentName,
+                envConfig.connectionType === 'pawRest' ? envConfig : undefined
+            );
 
             vscode.window.showInformationMessage(`Connected to ${database} (${environmentName}) via OAuth.`);
             processProvider.refresh();

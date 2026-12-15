@@ -50,7 +50,7 @@ export class ProcessProvider implements vscode.TreeDataProvider<TM1TreeItem> {
         if (!tm1.isConnected(instanceId) || !tm1.getAdminStatus(instanceId)) {
             return '';
         }
-        return connectionType === 'v12Tenant' ? '✦' : '★';
+        return connectionType === 'v12Tenant' || connectionType === 'pawRest' ? '✦' : '★';
     }
 
     /**
@@ -196,7 +196,7 @@ export class ProcessProvider implements vscode.TreeDataProvider<TM1TreeItem> {
                         'environment',
                         env.name,
                         '',
-                        'tm1environment'
+                        env.connectionType === 'pawRest' ? 'tm1environment_pawrest' : 'tm1environment'
                     );
                     item.iconPath = new vscode.ThemeIcon('server');
                     return item;
@@ -211,7 +211,7 @@ export class ProcessProvider implements vscode.TreeDataProvider<TM1TreeItem> {
                 const env = config.environments.find(e => e.name === element.environmentName);
                 if (!env) return [];
 
-                if (env.authMethod === 'OAuth') {
+                if (env.connectionType === 'pawRest' || env.authMethod === 'OAuth') {
                     return await this.getOAuthDatabaseItems(env);
                 }
 

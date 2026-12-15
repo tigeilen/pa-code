@@ -50,12 +50,46 @@ PA-Code stores every process and rule you pull as a **local file** on your compu
      - *Admin Host*: Auto-discovers all TM1 instances on a host
      - *Single Instance*: Direct connection to one server (URL + port)
      - *v12 Tenant*: For IBM Planning Analytics as a Service
+     - *PAW REST*: OAuth connection through Planning Analytics Workspace. It discovers connected TM1 databases, routes their TM1 REST API through PAW, and adds dedicated PAW administration and content tools.
    - **SSL**: Enable if your server uses HTTPS
    - **Authentication Method**: Basic, CAM Browser SSO, **Integrated Login (Windows / Security Mode 3)**, IBM Cloud, API Key or OAuth
    - **Request Timeout (ms)**: Increase for slow connections — default `15000` (15s); e.g. `30000` for 30s
 4. Click **Save**
 
 > **Tip**: You can configure multiple environments (DEV, TEST, PROD) to manage all your servers in one place.
+
+#### Configure a PAW REST connection
+
+PAW REST connections require an OAuth client registered for your Planning Analytics Workspace installation. Ask your PAW administrator for the client details if you cannot register one yourself.
+
+1. Register an OAuth client for PA-Code in PAW and allow the scope `v0userContext`. PA-Code uses Authorization Code with PKCE S256.
+2. Register `http://127.0.0.1:53173/callback` as its redirect URI. If you choose a different callback port in PA-Code, register that exact URI instead.
+3. In the PA-Code connection wizard, select **Planning Analytics Workspace REST**.
+4. Enter the PAW base URL, for example `https://paw.company.com`. Do not append `/api` or `/oauth2`.
+5. Enter the OAuth client ID and, for a confidential client, its client secret. The secret is stored in VS Code's secure secret storage, not in the project configuration.
+6. Leave **Database** empty to discover every TM1 database exposed by PAW, or enter one database name as a fallback for installations where discovery is unavailable.
+7. Finish the wizard, expand the new environment, and complete the sign-in in the browser window that opens.
+
+PAW REST connections verify TLS certificates by default, independently of the legacy connection transports. For an internal certificate authority, enter a PEM CA certificate file in the PAW advanced settings. Certificate bypass is available only as an explicit per-connection development option and is visibly reported in the connection review.
+
+Database discovery uses the following fallback order: the authenticated PAW `/api/v1/tm1/Servers` endpoint, an optional TM1 Admin Host URL, optional comma-separated manual database names, and finally the single Database fallback.
+
+After setup, right-click the PAW REST environment and open the **PAW API Feature Center**. Its pages provide the following workflows:
+
+- **Connection Guide** — OAuth prerequisites and the setup checklist.
+- **Overview & Health** — PAW Ping/Health, TM1 database discovery and content capabilities.
+- **Databases & Backups** — database status, start/stop/restart, force-stop, TM1 12 provisioning, backup listing, creation, download and deletion.
+- **Content & Permissions** — Shared/Personal/User content, folder navigation, asset payloads, imports, deletion, explicit/effective permissions, principal lookup and bulk copy/move/delete/ACL actions.
+- **Users** — listing, details, create/edit/delete, memberships, environments, profile, roles, activation state and CSV import/export.
+- **Groups** — listing, details, create/edit/delete, members and CSV export.
+- **Environment Administration** — environments, roles, quota and user assignment/removal.
+- **Advanced API Explorer** — custom documented same-origin `/api/v1/...` requests. Absolute or external URLs are rejected so OAuth tokens cannot be sent to another host.
+
+Read responses are shown as action results, with list responses rendered as tables. Select a table row before opening a related action to prefill common database, asset, user or group identifiers. JSON and CSV responses can be copied or saved, while backup responses are saved as binary files. Every destructive action requires both a typed value and a separate confirmation.
+
+When the Feature Center opens, it probes PAW health, discovery, Content, database administration and user/group administration. Unsupported or unauthorized feature areas are marked and their actions are disabled instead of failing later with an unexplained response.
+
+> **Required PAW level**: Content APIs require PAW 3.1.8+ or 2.1.21+. Database management generally requires 3.1.11+/2.1.24+, and user/group administration generally requires 3.1.12+/2.1.25+. The Feature Center reports the actual HTTP error if an endpoint is unavailable or the signed-in user lacks permission. Unstable migration APIs, `SimulateCrash`, and unverified collection paths are intentionally not exposed as standard actions.
 
 ### Step 4: Connect to Your Server
 
@@ -291,4 +325,3 @@ you (and your company) can freely use, review, and build on the extension; see
 [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.
 
 Copyright 2026 Tim Geilen and the PA-Code contributors.
-

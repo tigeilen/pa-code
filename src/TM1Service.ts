@@ -11,13 +11,63 @@ import { ProxyHelper } from './ProxyHelper';
 import { createType1Message, decodeType2Message, createType3Message } from 'axios-ntlm/lib/ntlm';
 // Optional native SPNEGO/Kerberos (SSO) for Kerberos-configured ISM 2/3 servers.
 import { isKerberosAvailable, kerberosNegotiate } from './KerberosAuth';
+import { PawCapabilityId, PawCapabilityMatrix } from './PawCapabilities';
+import { formatPawRequestError, getPawTlsOptions, pawRequest, PawConnectionSecurity } from './PawHttpClient';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 export interface TM1Object { Name: string; }
 export interface TM1ProcessContent { Prolog: string; Metadata: string; Data: string; Epilog: string; PropertiesJSON: string; }
 export interface ProcessSyntaxError { LineNumber: number; Message: string; Procedure: string; }
+export type PawRestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+export interface PawRestResponse {
+    status: number;
+    statusText: string;
+    headers: Record<string, string>;
+    data: any;
+}
+export interface PawRestRequestOptions {
+    contentType?: string;
+    accept?: string;
+    responseType?: 'json' | 'text' | 'arraybuffer';
+    security?: PawConnectionSecurity;
+}
 interface ConnectionInfo { url: string; authHeader?: string; cookie?: string; connected: boolean; isAdmin?: boolean; extraHeaders?: Record<string, string>; timeout?: number; impersonate?: string; adminCookie?: string; oauthEnv?: string; }
+
+/** Resolves a same-origin PAW API path and rejects absolute or non-/api/v1 URLs. */
+export function resolvePawApiUrl(pawHost: string, requestPath: string): string {
+    const rawHost = (pawHost || '').trim().replace(/\/+$/, '').replace(/\/api\/.*$/i, '').replace(/\/+$/, '');
+    if (!rawHost) {
+        throw new Error('PAW Base URL is required.');
+    }
+
+    let base: URL;
+    try {
+        base = new URL(rawHost);
+    } catch {
+        throw new Error('PAW Base URL must be a valid absolute URL.');
+    }
+    if (base.protocol !== 'https:' && base.protocol !== 'http:') {
+        throw new Error('PAW Base URL must use HTTP or HTTPS.');
+    }
+
+    const rawPath = (requestPath || '').trim();
+    if (!rawPath) {
+        throw new Error('PAW API path is required.');
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(rawPath) || rawPath.startsWith('//')) {
+        throw new Error('Enter a relative PAW API path, not an absolute URL.');
+    }
+
+    const target = new URL(rawPath.startsWith('/') ? rawPath : `/${rawPath}`, `${base.origin}/`);
+    if (target.origin !== base.origin) {
+        throw new Error('PAW API requests must remain on the configured PAW host.');
+    }
+    if (!/^\/api\/v1(?:\/|$)/i.test(target.pathname)) {
+        throw new Error('PAW API paths must start with /api/v1/.');
+    }
+    return target.toString();
+}
 
 export class TM1Service {
     private static instance: TM1Service;
@@ -66,7 +116,8 @@ export class TM1Service {
             try {
                 const base = (config.baseURL || '') + (config.url || '');
                 if (base) {
-                    const agent = ProxyHelper.resolveAgent(base);
+                    const tls = (config as any).paCodeTls || ProxyHelper.getTlsPolicy(base);
+                    const agent = ProxyHelper.resolveAgent(base, tls);
                     config.httpsAgent = agent;
                     config.httpAgent = agent;
                     // Our agent is authoritative — disable axios' own env proxy logic.
@@ -770,20 +821,28 @@ export class TM1Service {
         restUrl?: string;
         oauthPawUrl?: string;
         timeoutMs?: number;
+        pawIgnoreCertificateErrors?: boolean;
+        pawCaCertificatePath?: string;
     }): Promise<{ ok: boolean; message: string }> {
         const reachable = (s: number) => s === 200 || s === 401 || s === 403;
         const reqTimeout = opts.timeoutMs && opts.timeoutMs > 0 ? opts.timeoutMs : 10000;
 
-        // OAuth: verify the PAW base URL is reachable (unauthorized is expected).
-        if (opts.authMethod === 'OAuth') {
+        // PAW REST always uses the PAW OAuth gateway, even if a malformed legacy
+        // configuration is missing its authMethod field.
+        if (opts.connectionType === 'pawRest' || opts.authMethod === 'OAuth') {
             const paw = this.normalizePawHost(opts.oauthPawUrl || '');
             if (!paw) return { ok: false, message: 'PAW Base URL is required for OAuth.' };
             try {
-                const resp = await axios.get(`${paw}/api/v1/tm1/Servers`, {
-                    httpsAgent: this.httpsAgent, timeout: reqTimeout,
+                const request = {
+                    url: `${paw}/api/v1/tm1/Servers`,
+                    method: 'GET' as const,
+                    timeout: reqTimeout,
                     headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
-                    validateStatus: (s) => reachable(s)
-                });
+                    validateStatus: (s: number) => reachable(s)
+                };
+                const resp = opts.connectionType === 'pawRest'
+                    ? await pawRequest(opts, request)
+                    : await axios.request({ ...request, httpsAgent: this.httpsAgent });
                 return { ok: true, message: `PAW endpoint reachable (HTTP ${resp.status}). The OAuth sign-in will complete the connection.` };
             } catch (e: any) {
                 return { ok: false, message: `PAW endpoint not reachable: ${this.describeNetError(e)}` };
@@ -3909,17 +3968,81 @@ export class TM1Service {
     }
 
     /**
+     * Executes an authenticated PAW-specific REST request. The caller supplies
+     * the OAuth header so token storage stays inside OAuthSessionManager.
+     * Requests are restricted to /api/v1 on the configured PAW origin.
+     */
+    public async requestPawApi(
+        pawHost: string,
+        authHeader: string,
+        method: PawRestMethod,
+        requestPath: string,
+        body?: any,
+        timeoutMs?: number,
+        options: PawRestRequestOptions = {}
+    ): Promise<PawRestResponse> {
+        const url = resolvePawApiUrl(pawHost, requestPath);
+        const reqTimeout = timeoutMs && timeoutMs > 0 ? timeoutMs : 30000;
+        const requestHeaders: Record<string, string> = {
+            'Accept': options.accept || 'application/json',
+            'Authorization': authHeader,
+            'X-Requested-With': 'XMLHttpRequest'
+        };
+        if (method !== 'GET' && body !== undefined) {
+            requestHeaders['Content-Type'] = options.contentType || 'application/json';
+        }
+        try {
+            const response = await pawRequest(options.security || {}, {
+                url,
+                method,
+                data: method === 'GET' ? undefined : body,
+                timeout: reqTimeout,
+                responseType: options.responseType,
+                maxContentLength: options.responseType === 'arraybuffer'
+                    ? 512 * 1024 * 1024
+                    : 25 * 1024 * 1024,
+                maxBodyLength: 25 * 1024 * 1024,
+                headers: requestHeaders,
+                validateStatus: () => true
+            });
+            const visibleHeaders = new Set(['content-type', 'content-length', 'etag', 'location', 'cache-control', 'x-request-id', 'x-correlation-id']);
+            const headers: Record<string, string> = {};
+            for (const [name, value] of Object.entries(response.headers || {})) {
+                if (visibleHeaders.has(name.toLowerCase()) && value !== undefined) {
+                    headers[name] = Array.isArray(value) ? value.join(', ') : String(value);
+                }
+            }
+            return {
+                status: response.status,
+                statusText: response.statusText,
+                headers,
+                data: response.data
+            };
+        } catch (error: any) {
+            throw formatPawRequestError('PAW REST request failed', error);
+        }
+    }
+
+    /**
      * Lists the TM1 servers/databases available through a PAW instance using the
      * OAuth-routed endpoint `GET <pawHost>/api/v1/tm1/Servers`.
      */
-    public async getPawServers(pawHost: string, authHeader: string): Promise<{ Name: string; AcceptingClients: boolean }[]> {
+    public async getPawServers(
+        pawHost: string,
+        authHeader: string,
+        security?: PawConnectionSecurity
+    ): Promise<{ Name: string; AcceptingClients: boolean }[]> {
         const host = this.normalizePawHost(pawHost);
         try {
-            const response = await axios.get(`${host}/api/v1/tm1/Servers`, {
-                httpsAgent: this.httpsAgent,
+            const request = {
+                url: `${host}/api/v1/tm1/Servers`,
+                method: 'GET' as const,
                 headers: { 'Accept': 'application/json', 'Authorization': authHeader, 'X-Requested-With': 'XMLHttpRequest' },
                 timeout: 30000
-            });
+            };
+            const response = security
+                ? await pawRequest(security, request)
+                : await axios.request({ ...request, httpsAgent: this.httpsAgent });
             const data = response.data;
             const rows = Array.isArray(data) ? data : (data.value || data.databases || data.servers || data.Servers || []);
             return rows.map((x: any) => ({
@@ -3927,15 +4050,80 @@ export class TM1Service {
                 AcceptingClients: x.AcceptingClients !== false
             })).filter((x: any) => x.Name);
         } catch (error: any) {
-            throw new Error(`Failed to list PAW servers: ${error.response?.data?.error?.message || error.response?.status || error.message}`);
+            throw formatPawRequestError('Failed to list PAW servers', error);
         }
+    }
+
+    public async getAdminHostServers(
+        adminHostUrl: string,
+        security: PawConnectionSecurity = {}
+    ): Promise<{ Name: string; AcceptingClients: boolean }[]> {
+        const base = (adminHostUrl || '').trim().replace(/\/+$/, '').replace(/\/api\/v1\/?$/i, '');
+        if (!/^https?:\/\//i.test(base)) {
+            throw new Error('PAW Admin Host fallback must be a valid HTTP or HTTPS URL.');
+        }
+        try {
+            const response = await pawRequest(security, {
+                url: `${base}/api/v1/Servers`,
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                timeout: 30000
+            });
+            const data = response.data || {};
+            const rows = Array.isArray(data) ? data : (data.value || data.Servers || data.servers || []);
+            return rows.map((row: any) => ({
+                Name: row.Name || row.name || row.ServerName || row.serverName || '',
+                AcceptingClients: row.AcceptingClients !== false
+            })).filter((row: any) => row.Name);
+        } catch (error: any) {
+            throw formatPawRequestError('Failed to list Admin Host servers', error);
+        }
+    }
+
+    public async probePawCapabilities(
+        pawHost: string,
+        authHeader: string,
+        security: PawConnectionSecurity = {}
+    ): Promise<PawCapabilityMatrix> {
+        const probes: Record<PawCapabilityId, string> = {
+            health: '/api/v1/Ping',
+            discovery: '/api/v1/tm1/Servers',
+            content: '/api/v1/content/assettypes',
+            databases: '/api/v1/databases',
+            useradmin: '/api/v1/useradmin/roles'
+        };
+        const results = await Promise.all(Object.entries(probes).map(async ([id, requestPath]) => {
+            try {
+                const response = await this.requestPawApi(
+                    pawHost, authHeader, 'GET', requestPath, undefined, 15000, { security }
+                );
+                const supported = response.status >= 200 && response.status < 300;
+                return [id, {
+                    supported,
+                    status: response.status,
+                    message: supported ? undefined : response.status === 403
+                        ? 'Available, but the signed-in user lacks permission.'
+                        : `HTTP ${response.status}`
+                }] as const;
+            } catch (error: any) {
+                return [id, { supported: false, message: error.message }] as const;
+            }
+        }));
+        return Object.fromEntries(results) as PawCapabilityMatrix;
     }
 
     /**
      * Connects to a PAW-routed TM1 server using an OAuth bearer header. Validates
      * the token against ActiveUser and stores the connection.
      */
-    public async setConnectionWithOAuth(instanceName: string, restBaseUrl: string, authHeader: string, timeoutMs?: number, oauthEnv?: string): Promise<void> {
+    public async setConnectionWithOAuth(
+        instanceName: string,
+        restBaseUrl: string,
+        authHeader: string,
+        timeoutMs?: number,
+        oauthEnv?: string,
+        security?: PawConnectionSecurity
+    ): Promise<void> {
         const reqTimeout = timeoutMs && timeoutMs > 0 ? timeoutMs : 20000;
         let url = restBaseUrl.replace(/\/+$/, '');
         if (url.toLowerCase().endsWith('/api/v1')) {
@@ -3943,11 +4131,18 @@ export class TM1Service {
         }
         const extraHeaders = { 'X-Requested-With': 'XMLHttpRequest' };
         try {
-            const response = await axios.get(`${url}/api/v1/ActiveUser`, {
-                httpsAgent: this.httpsAgent,
+            const request = {
+                url: `${url}/api/v1/ActiveUser`,
+                method: 'GET' as const,
                 headers: { 'Accept': 'application/json', 'Authorization': authHeader, ...extraHeaders },
                 timeout: reqTimeout
-            });
+            };
+            const response = security
+                ? await pawRequest(security, request)
+                : await axios.request({ ...request, httpsAgent: this.httpsAgent });
+            if (security) {
+                ProxyHelper.registerTlsPolicy(url, getPawTlsOptions(security));
+            }
             const cookie = this.extractCookie(response);
             this.connections.set(instanceName, { url, authHeader, cookie, connected: true, extraHeaders, timeout: reqTimeout, oauthEnv });
 
@@ -3961,8 +4156,7 @@ export class TM1Service {
             } catch { /* admin detection is optional */ }
         } catch (error: any) {
             this.connections.delete(instanceName);
-            const status = error.response?.status ? ` (Status ${error.response.status})` : '';
-            throw new Error(`OAuth connection failed${status}: ${error.response?.data?.error?.message || error.message}`);
+            throw formatPawRequestError('OAuth connection failed', error);
         }
     }
 

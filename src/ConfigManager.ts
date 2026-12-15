@@ -5,7 +5,7 @@ import * as fs from 'fs';
 export interface TM1EnvironmentConfig {
     name: string;
     description?: string;
-    connectionType: 'onPremise' | 'customUrl' | 'singleInstance' | 'v12Tenant';
+    connectionType: 'onPremise' | 'customUrl' | 'singleInstance' | 'v12Tenant' | 'pawRest';
     // Unified Authentication Method
     // 'Prompt' (Default)
     // 'Basic' (User + Password + Optional Namespace)
@@ -33,6 +33,12 @@ export interface TM1EnvironmentConfig {
     oauthRedirectPort?: number;  // local loopback callback port (default 53173)
     oauthTenantId?: string;      // optional PA SaaS tenant/environment id
     oauthDatabase?: string;      // optional TM1 server/database; blank = discover
+    // PAW REST-only transport and discovery settings. Existing connection types
+    // intentionally retain their current TLS and discovery behavior.
+    pawIgnoreCertificateErrors?: boolean; // false/default = strict certificate validation
+    pawCaCertificatePath?: string;         // optional PEM CA bundle for internal PKI
+    pawAdminHostUrl?: string;              // optional Admin Host fallback, e.g. https://host:5898
+    pawDatabases?: string[];               // optional manual discovery fallback
     folder: string;
     // Where this connection is stored: 'workspace' (this VS Code workspace),
     // 'global' (all workspaces for this user), or 'file' (legacy tm1-project.json).

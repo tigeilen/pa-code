@@ -5,6 +5,11 @@ import { URL } from 'url';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { HttpProxyAgent } from 'http-proxy-agent';
 
+export interface ProxyTlsOptions {
+    rejectUnauthorized: boolean;
+    ca?: Buffer;
+}
+
 /**
  * Centralized proxy resolution for all outbound HTTP(S) requests.
  *
@@ -26,6 +31,8 @@ export class ProxyHelper {
     private static _plainHttps = new https.Agent({ rejectUnauthorized: false });
     private static _plainHttp = new http.Agent();
     private static _proxyAgentCache = new Map<string, http.Agent | https.Agent>();
+    private static _tlsAgentCache = new Map<string, https.Agent>();
+    private static _tlsPolicies = new Map<string, ProxyTlsOptions>();
 
     private static getOutput(): vscode.OutputChannel {
         if (!ProxyHelper._output) {
@@ -46,6 +53,23 @@ export class ProxyHelper {
         if (!ProxyHelper.isDebugEnabled()) return;
         const ts = new Date().toISOString();
         ProxyHelper.getOutput().appendLine(`[${ts}] ${message}`);
+    }
+
+    public static registerTlsPolicy(urlPrefix: string, tls: ProxyTlsOptions): void {
+        this._tlsPolicies.set(urlPrefix.replace(/\/+$/, '').toLowerCase(), tls);
+    }
+
+    public static getTlsPolicy(targetUrl: string): ProxyTlsOptions | undefined {
+        const normalized = targetUrl.toLowerCase();
+        let match = '';
+        let policy: ProxyTlsOptions | undefined;
+        for (const [prefix, candidate] of this._tlsPolicies) {
+            if (normalized.startsWith(prefix) && prefix.length > match.length) {
+                match = prefix;
+                policy = candidate;
+            }
+        }
+        return policy;
     }
 
     /** Returns the configured proxy URL (VS Code setting wins over env), or '' if none. */
@@ -106,18 +130,45 @@ export class ProxyHelper {
         return null;
     }
 
-    private static getProxyAgent(proxyUrl: string, targetProtocol: string): http.Agent | https.Agent {
-        const cacheKey = `${targetProtocol}|${proxyUrl}`;
+    private static getProxyAgent(proxyUrl: string, targetProtocol: string, tls?: ProxyTlsOptions): http.Agent | https.Agent {
+        const tlsKey = tls ? `${tls.rejectUnauthorized}|${tls.ca?.toString('base64') || ''}` : 'legacy';
+        const cacheKey = `${targetProtocol}|${proxyUrl}|${tlsKey}`;
         const cached = ProxyHelper._proxyAgentCache.get(cacheKey);
-        if (cached) return cached;
+        if (cached) {
+            return cached;
+        }
 
-        // v5 API: single argument (proxy URL string). Target cert validation is
-        // governed globally by NODE_TLS_REJECT_UNAUTHORIZED which the extension sets.
+        const proxy = new URL(proxyUrl);
         const agent = targetProtocol === 'https:'
-            ? new HttpsProxyAgent(proxyUrl)
+            ? new HttpsProxyAgent({
+                protocol: proxy.protocol,
+                host: proxy.hostname,
+                port: proxy.port || undefined,
+                auth: proxy.username
+                    ? `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`
+                    : undefined,
+                ...(tls ? {
+                    rejectUnauthorized: tls.rejectUnauthorized,
+                    ...(tls.ca ? { ca: tls.ca } : {})
+                } : {})
+            })
             : new HttpProxyAgent(proxyUrl);
         ProxyHelper._proxyAgentCache.set(cacheKey, agent as any);
         return agent as any;
+    }
+
+    private static getDirectHttpsAgent(tls: ProxyTlsOptions): https.Agent {
+        const cacheKey = `${tls.rejectUnauthorized}|${tls.ca?.toString('base64') || ''}`;
+        const cached = ProxyHelper._tlsAgentCache.get(cacheKey);
+        if (cached) {
+            return cached;
+        }
+        const agent = new https.Agent({
+            rejectUnauthorized: tls.rejectUnauthorized,
+            ...(tls.ca ? { ca: tls.ca } : {})
+        });
+        ProxyHelper._tlsAgentCache.set(cacheKey, agent);
+        return agent;
     }
 
     /**
@@ -126,17 +177,19 @@ export class ProxyHelper {
      * request. Also returns `proxy: false` intent so callers can disable
      * axios' built-in env-based proxy handling (our agent is authoritative).
      */
-    public static resolveAgent(targetUrl: string): http.Agent | https.Agent {
+    public static resolveAgent(targetUrl: string, tls?: ProxyTlsOptions): http.Agent | https.Agent {
         let parsed: URL;
         try {
             parsed = new URL(targetUrl);
         } catch {
             ProxyHelper.log(`Could not parse URL, using direct agent: ${targetUrl}`);
-            return ProxyHelper._plainHttps;
+            return tls ? ProxyHelper.getDirectHttpsAgent(tls) : ProxyHelper._plainHttps;
         }
 
         const protocol = parsed.protocol;
-        const plainAgent = protocol === 'https:' ? ProxyHelper._plainHttps : ProxyHelper._plainHttp;
+        const plainAgent = protocol === 'https:'
+            ? (tls ? ProxyHelper.getDirectHttpsAgent(tls) : ProxyHelper._plainHttps)
+            : ProxyHelper._plainHttp;
 
         const proxyUrl = ProxyHelper.getProxyUrl(protocol);
         if (!proxyUrl) {
@@ -152,7 +205,7 @@ export class ProxyHelper {
         }
 
         ProxyHelper.log(`Host ${parsed.hostname} -> PROXY ${proxyUrl}`);
-        return ProxyHelper.getProxyAgent(proxyUrl, protocol);
+        return ProxyHelper.getProxyAgent(proxyUrl, protocol, tls);
     }
 
     /** One-line summary of the current proxy configuration for diagnostics. */

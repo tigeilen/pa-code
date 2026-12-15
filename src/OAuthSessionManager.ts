@@ -2,15 +2,22 @@ import * as vscode from 'vscode';
 import { PawOAuthService, PawOAuthToken, PawOAuthOptions } from './PawOAuthService';
 import { TM1Service } from './TM1Service';
 import { ConfigManager } from './ConfigManager';
+import { PawCapabilityMatrix } from './PawCapabilities';
 
 export interface PawDatabase { Name: string; AcceptingClients: boolean; }
 
 /** The OAuth fields of an environment config that the session needs. */
 export interface OAuthEnvironment {
     name: string;
+    connectionType?: string;
     oauthPawUrl?: string;
     oauthClientId?: string;
     oauthRedirectPort?: number;
+    oauthDatabase?: string;
+    pawIgnoreCertificateErrors?: boolean;
+    pawCaCertificatePath?: string;
+    pawAdminHostUrl?: string;
+    pawDatabases?: string[];
 }
 
 /**
@@ -28,6 +35,7 @@ export class OAuthSessionManager implements vscode.Disposable {
 
     private readonly tokens = new Map<string, PawOAuthToken>();
     private readonly databases = new Map<string, PawDatabase[]>();
+    private readonly capabilities = new Map<string, PawCapabilityMatrix>();
     private readonly sessionSecrets = new Map<string, string>();   // secrets the user chose not to save
     private readonly pending = new Map<string, Promise<string>>();
     private readonly timers = new Map<string, NodeJS.Timeout>();
@@ -61,11 +69,31 @@ export class OAuthSessionManager implements vscode.Disposable {
         return this.databases.get(envName);
     }
 
+    public getCapabilities(envName: string): PawCapabilityMatrix | undefined {
+        return this.capabilities.get(envName);
+    }
+
+    public async ensureCapabilities(env: OAuthEnvironment): Promise<PawCapabilityMatrix> {
+        const cached = this.capabilities.get(env.name);
+        if (cached) return cached;
+        const header = await this.getAuthHeader(env, { interactive: true });
+        const capabilities = await TM1Service.getInstance().probePawCapabilities(
+            env.oauthPawUrl || '', header, env
+        );
+        this.capabilities.set(env.name, capabilities);
+        return capabilities;
+    }
+
     /** Interactive sign-in (browser if needed) followed by database discovery. */
     public async signIn(env: OAuthEnvironment, progress?: vscode.Progress<{ message?: string }>): Promise<PawDatabase[]> {
         const header = await this.getAuthHeader(env, { interactive: true, progress });
         progress?.report({ message: 'Listing databases…' });
-        return this.loadDatabases(env, header);
+        const databases = await this.loadDatabases(env, header);
+        if (env.connectionType === 'pawRest') {
+            progress?.report({ message: 'Checking PAW capabilities…' });
+            await this.loadCapabilities(env, header);
+        }
+        return databases;
     }
 
     /**
@@ -79,7 +107,11 @@ export class OAuthSessionManager implements vscode.Disposable {
         if (!await this.context.secrets.get(OAuthSessionManager.refreshKey(env.name))) return undefined;
         try {
             const header = await this.getAuthHeader(env, { interactive: false });
-            return await this.loadDatabases(env, header);
+            const databases = await this.loadDatabases(env, header);
+            if (env.connectionType === 'pawRest') {
+                await this.loadCapabilities(env, header);
+            }
+            return databases;
         } catch {
             return undefined;
         }
@@ -106,6 +138,7 @@ export class OAuthSessionManager implements vscode.Disposable {
     public signOut(envName: string): void {
         this.tokens.delete(envName);
         this.databases.delete(envName);
+        this.capabilities.delete(envName);
         this.sessionSecrets.delete(envName);
         this.silentTried.delete(envName);
         const timer = this.timers.get(envName);
@@ -119,10 +152,54 @@ export class OAuthSessionManager implements vscode.Disposable {
     }
 
     private async loadDatabases(env: OAuthEnvironment, header: string): Promise<PawDatabase[]> {
-        const list = await TM1Service.getInstance().getPawServers(env.oauthPawUrl || '', header);
-        list.sort((a, b) => a.Name.localeCompare(b.Name));
+        const tm1 = TM1Service.getInstance();
+        const errors: string[] = [];
+        let list: PawDatabase[] = [];
+
+        try {
+            list = await tm1.getPawServers(
+                env.oauthPawUrl || '', header, env.connectionType === 'pawRest' ? env : undefined
+            );
+        } catch (error: any) {
+            errors.push(error.message);
+        }
+
+        if (list.length === 0 && env.pawAdminHostUrl) {
+            try {
+                list = await tm1.getAdminHostServers(env.pawAdminHostUrl, env);
+            } catch (error: any) {
+                errors.push(error.message);
+            }
+        }
+
+        if (list.length === 0 && env.pawDatabases?.length) {
+            list = env.pawDatabases
+                .map(Name => Name.trim())
+                .filter(Boolean)
+                .map(Name => ({ Name, AcceptingClients: true }));
+        }
+
+        const fixed = (env.oauthDatabase || '').trim();
+        if (list.length === 0 && fixed) {
+            list = [{ Name: fixed, AcceptingClients: true }];
+        }
+
+        if (list.length === 0 && errors.length > 0) {
+            throw new Error(`PAW database discovery failed. ${errors.join(' ')}`);
+        }
+
+        const unique = new Map(list.map(database => [database.Name.toLowerCase(), database]));
+        list = Array.from(unique.values()).sort((a, b) => a.Name.localeCompare(b.Name));
         this.databases.set(env.name, list);
         return list;
+    }
+
+    private async loadCapabilities(env: OAuthEnvironment, header: string): Promise<PawCapabilityMatrix> {
+        const capabilities = await TM1Service.getInstance().probePawCapabilities(
+            env.oauthPawUrl || '', header, env
+        );
+        this.capabilities.set(env.name, capabilities);
+        return capabilities;
     }
 
     private async obtainToken(
@@ -145,7 +222,11 @@ export class OAuthSessionManager implements vscode.Disposable {
                 const token = await PawOAuthService.refresh(await this.options(env, false), refreshToken);
                 return await this.store(env, token);
             } catch (e) {
-                if (!opts.interactive) throw e;
+                if (!opts.interactive) {
+                    throw e;
+                }
+                await this.context.secrets.delete(OAuthSessionManager.refreshKey(env.name));
+                this.tokens.delete(env.name);
                 // Refresh failed (expired/revoked) — fall through to interactive login
             }
         }
@@ -198,7 +279,14 @@ export class OAuthSessionManager implements vscode.Disposable {
             clientId: env.oauthClientId || '',
             clientSecret: await this.clientSecret(env.name, interactive),
             redirectPort: env.oauthRedirectPort || 53173,
-            scope: 'v0userContext'
+            scope: 'v0userContext',
+            usePkce: env.connectionType === 'pawRest',
+            pawIgnoreCertificateErrors: env.connectionType === 'pawRest'
+                ? env.pawIgnoreCertificateErrors
+                : true,
+            pawCaCertificatePath: env.connectionType === 'pawRest'
+                ? env.pawCaCertificatePath
+                : undefined
         };
     }
 

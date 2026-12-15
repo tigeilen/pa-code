@@ -7,6 +7,11 @@ import { resolveBrowserExecutable, buildBrowserLaunchArgs } from '../CamAuthenti
 import { objectExistsWithVisibility } from '../SaveObjectHelpers';
 import { ProcessParser } from '../processParser';
 import { ProcessCodeLensProvider } from '../ProcessCodeLensProvider';
+import { parsePawRequestBody } from '../PawRestPanel';
+import { PAW_FEATURE_GROUPS, PAW_FEATURE_OPERATIONS, getPawFeatureOperation, resolvePawFeaturePath } from '../PawRestFeatureCatalog';
+import { getPawTlsOptions, pawRequestConfig } from '../PawHttpClient';
+import { createPawPkceChallenge } from '../PawOAuthService';
+import { resolvePawApiUrl } from '../TM1Service';
 
 suite('Extension Test Suite', () => {
 	vscode.window.showInformationMessage('Start all tests.');
@@ -86,6 +91,69 @@ suite('CAM certificate handling', () => {
 		const args = buildBrowserLaunchArgs('https://cam.example.com', true, true, false);
 		assert.strictEqual(args.includes('--ignore-certificate-errors'), true);
 		assert.strictEqual(args.includes('--incognito'), true);
+	});
+});
+
+suite('PAW REST request validation', () => {
+	test('builds a same-origin PAW API URL', () => {
+		assert.strictEqual(
+			resolvePawApiUrl('https://paw.example.com/api/v1/', '/api/v1/content/users?$top=5'),
+			'https://paw.example.com/api/v1/content/users?$top=5'
+		);
+	});
+
+	test('rejects absolute and non-API paths', () => {
+		assert.throws(() => resolvePawApiUrl('https://paw.example.com', 'https://evil.example/api/v1/users'), /relative PAW API path/);
+		assert.throws(() => resolvePawApiUrl('https://paw.example.com', '/oauth2/token'), /must start with \/api\/v1/);
+	});
+
+	test('parses JSON bodies and ignores GET bodies', () => {
+		assert.deepStrictEqual(parsePawRequestBody('POST', '{"name":"Forecast"}'), { name: 'Forecast' });
+		assert.strictEqual(parsePawRequestBody('GET', '{"ignored":true}'), undefined);
+		assert.throws(() => parsePawRequestBody('PUT', '{bad json}'), /valid JSON/);
+	});
+
+	test('resolves feature paths and encodes user input', () => {
+		const operation = getPawFeatureOperation('assetChildren');
+		assert.ok(operation);
+		assert.strictEqual(
+			resolvePawFeaturePath(operation, { assetId: "folder/John's plan" }),
+			"/api/v1/content/assets('folder%2FJohn%27s%20plan')/assets"
+		);
+	});
+
+	test('requires parameters used by feature paths', () => {
+		const operation = getPawFeatureOperation('databaseStart');
+		assert.ok(operation);
+		assert.throws(() => resolvePawFeaturePath(operation, {}), /Database name is required/);
+	});
+
+	test('keeps the PAW feature catalog internally consistent', () => {
+		const groupIds = new Set(PAW_FEATURE_GROUPS.map(group => group.id));
+		const operationIds = PAW_FEATURE_OPERATIONS.map(operation => operation.id);
+		assert.strictEqual(new Set(operationIds).size, operationIds.length);
+		for (const operation of PAW_FEATURE_OPERATIONS) {
+			assert.ok(groupIds.has(operation.group), `Unknown group for ${operation.id}`);
+			assert.ok(operation.path.startsWith('/api/v1/'), `Unsafe path for ${operation.id}`);
+			const parameterNames = new Set((operation.parameters || []).map(parameter => parameter.name));
+			for (const placeholder of operation.path.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
+				assert.ok(parameterNames.has(placeholder[1]), `Missing parameter ${placeholder[1]} for ${operation.id}`);
+			}
+		}
+	});
+
+	test('uses the RFC 7636 PKCE S256 challenge', () => {
+		assert.strictEqual(
+			createPawPkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'),
+			'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
+		);
+	});
+
+	test('verifies PAW certificates unless the connection explicitly opts out', () => {
+		assert.strictEqual(getPawTlsOptions({}).rejectUnauthorized, true);
+		assert.strictEqual(getPawTlsOptions({ pawIgnoreCertificateErrors: false }).rejectUnauthorized, true);
+		assert.strictEqual(getPawTlsOptions({ pawIgnoreCertificateErrors: true }).rejectUnauthorized, false);
+		assert.strictEqual((pawRequestConfig({}, { url: 'https://paw.example.com' }) as any).paCodeTls.rejectUnauthorized, true);
 	});
 });
 

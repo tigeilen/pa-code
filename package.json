@@ -251,6 +251,11 @@
         "icon": "$(sign-in)"
       },
       {
+        "command": "pa-code.pawRestExplorer",
+        "title": "PA-Code: Open PAW API Feature Center",
+        "icon": "$(globe)"
+      },
+      {
         "command": "pa-code.clearSearch",
         "title": "Clear Search",
         "icon": "$(clear-all)"
@@ -504,6 +509,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "pa-code.pawRestExplorer",
+          "when": "view == tm1ProcessView && viewItem == tm1environment_pawrest",
+          "group": "inline"
+        },
         {
           "command": "pa-code.copyObjectName",
           "when": "view == tm1ProcessView && (viewItem == tm1process || viewItem == tm1rule || viewItem == tm1cube || viewItem == tm1dimension || viewItem == tm1hierarchy || viewItem == tm1view || viewItem == tm1subset)",

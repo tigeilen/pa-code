@@ -399,6 +399,7 @@ export class SettingsPanel {
                     <option value="singleInstance">Single Instance (Host + Port)</option>
                     <option value="customUrl">Cloud / Custom REST URL</option>
                     <option value="v12Tenant">v12 Tenant (Multi-Database)</option>
+                    <option value="pawRest">PAW REST (OAuth via Workspace)</option>
                 </select>
             </div>
 
@@ -409,6 +410,7 @@ export class SettingsPanel {
                     <p class="ex" data-types="singleInstance" style="margin:6px 0;"><b>On-prem v11 — Single Instance</b><br>Type: <i>Single Instance</i> · Host + the instance's <b>HTTP(S) REST port</b> (e.g. <code>12354</code>) · Auth: <i>Basic</i>.</p>
                     <p class="ex" data-types="customUrl" style="margin:6px 0;"><b>PA on Cloud (v11)</b><br>Type: <i>Cloud / Custom REST URL</i> · URL: <code>https://&lt;region&gt;.planning-analytics.cloud.ibm.com/tm1/api/&lt;tenant&gt;/</code> · Auth: <b>API Key / Token</b>.</p>
                     <p class="ex" data-types="customUrl v12Tenant" style="margin:6px 0;"><b>PA as a Service (v12) — API key</b> ⭐<br>Type: <i>Cloud / Custom REST URL</i> · URL: <code>https://&lt;region&gt;.planninganalytics.saas.ibm.com/api/&lt;tenant&gt;/v0/tm1/&lt;database&gt;</code> (e.g. …/v0/tm1/TM1) · Auth: <b>API Key / Token</b>. On connect the username is set to <code>apikey</code> automatically and you paste the <b>API key</b> as the password.<br><i>Typical 401 causes: choosing CAM instead of API Key, or leaving off the <code>/v0/tm1/&lt;database&gt;</code> tail of the URL.</i></p>
+                    <p class="ex" data-types="pawRest" style="margin:6px 0;"><b>PAW REST Gateway</b><br>Type: <i>PAW REST (OAuth via Workspace)</i> · URL: <code>https://&lt;paw-host&gt;/api/v1/tm1/&lt;database&gt;/api/v1</code> or just the PAW base host. PA-Code builds the TM1 REST route automatically from your PAW OAuth settings and uses the same PAW OAuth bearer token.</p>
                     <p class="ex" data-auth="OAuth" style="margin:6px 0;"><b>PAW OAuth</b><br>Auth: <i>OAuth</i> — your PAW admin issues a Client ID; register the shown Callback URL in PAW.</p>
                 </div>
             </details>
@@ -480,6 +482,25 @@ export class SettingsPanel {
                     <label>TM1 Database / Server (optional)</label>
                     <input type="text" id="inpOAuthDatabase" placeholder="Leave blank to show all available databases in the tree">
                     <div class="hint" style="font-size:11px; opacity:0.7; margin-top:4px;">Leave blank to list every database of the tenant in the tree after sign-in, or fix one database here.</div>
+                </div>
+                <div id="pawRestAdvancedSettings" style="display:none;">
+                    <div class="form-group">
+                        <label>Manual database fallbacks (optional)</label>
+                        <input type="text" id="inpPawDatabases" placeholder="Finance, Planning Sample">
+                        <div class="hint" style="font-size:11px; opacity:0.7; margin-top:4px;">Comma-separated names used only if PAW and Admin Host discovery are unavailable.</div>
+                    </div>
+                    <div class="form-group">
+                        <label>TM1 Admin Host URL fallback (optional)</label>
+                        <input type="text" id="inpPawAdminHostUrl" placeholder="https://admin-host:5898">
+                    </div>
+                    <div class="form-group">
+                        <label>Custom CA certificate file (optional)</label>
+                        <input type="text" id="inpPawCaCertificatePath" placeholder="C:\\certificates\\company-ca.pem">
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="inpPawIgnoreCertificateErrors"> Ignore PAW certificate errors</label>
+                        <div class="hint" style="font-size:11px; opacity:0.7; margin-top:4px;">Off by default. Prefer a trusted custom CA. Use this only for a trusted development system.</div>
+                    </div>
                 </div>
             </div>
 
@@ -657,6 +678,11 @@ export class SettingsPanel {
         const inpOAuthRedirectPort = document.getElementById('inpOAuthRedirectPort');
         const inpOAuthCallbackUrl = document.getElementById('inpOAuthCallbackUrl');
         const inpOAuthDatabase = document.getElementById('inpOAuthDatabase');
+        const pawRestAdvancedSettings = document.getElementById('pawRestAdvancedSettings');
+        const inpPawDatabases = document.getElementById('inpPawDatabases');
+        const inpPawAdminHostUrl = document.getElementById('inpPawAdminHostUrl');
+        const inpPawCaCertificatePath = document.getElementById('inpPawCaCertificatePath');
+        const inpPawIgnoreCertificateErrors = document.getElementById('inpPawIgnoreCertificateErrors');
         const oauthSecretHint = document.getElementById('oauthSecretHint');
 
         // --- Required-field marking, dynamic examples & validation helpers ---
@@ -668,12 +694,12 @@ export class SettingsPanel {
         function setReq(lbl, on){ if(lbl){ lbl.classList.toggle('req', !!on); } }
         function markRequiredLabels(){
             const type = inpConnectionType.value; const auth = inpAuthMethod.value;
-            const isCloud = (type === 'customUrl' || type === 'v12Tenant');
+            const isCloud = (type === 'customUrl' || type === 'v12Tenant' || type === 'pawRest');
             setReq(lblName, true);
             setReq(lblFolder, inpStoreLocally.checked);
             setReq(lblHost, !isCloud && auth !== 'OAuth');
             setReq(lblPort, !isCloud && auth !== 'OAuth');
-            setReq(lblRestUrl, isCloud && auth !== 'OAuth');
+            setReq(lblRestUrl, isCloud && auth !== 'OAuth' && type !== 'pawRest');
             setReq(lblOAuthPawUrl, auth === 'OAuth');
             setReq(lblOAuthClientId, auth === 'OAuth');
         }
@@ -706,7 +732,8 @@ export class SettingsPanel {
                 onPremise: ['Prompt','Basic','CAM Browser SSO','Integrated Login'],
                 singleInstance: ['Prompt','Basic','CAM Browser SSO','Integrated Login'],
                 customUrl: ['Basic','API Key','IBM Cloud','OAuth','CAM Browser SSO'],
-                v12Tenant: ['OAuth','API Key']
+                v12Tenant: ['OAuth','API Key'],
+                pawRest: ['OAuth']
             })[type] || ['Prompt','Basic','CAM Browser SSO','Integrated Login'];
             let firstValid = null;
             Array.from(inpAuthMethod.options).forEach(function(o){
@@ -722,6 +749,7 @@ export class SettingsPanel {
             const val = inpAuthMethod.value;
             camSettings.style.display = (val === 'CAM Browser SSO' || val === 'Prompt') ? 'block' : 'none';
             oauthSettings.style.display = (val === 'OAuth') ? 'block' : 'none';
+            pawRestAdvancedSettings.style.display = (val === 'OAuth' && inpConnectionType.value === 'pawRest') ? 'block' : 'none';
             if (val === 'OAuth') updateCallbackUrl();
 
             // Reset any stale test-connection result when the setup changes.
@@ -735,7 +763,7 @@ export class SettingsPanel {
                 onPremiseFields.style.display = 'none';
             } else {
                 const type = inpConnectionType.value;
-                const isCloud = (type === 'customUrl' || type === 'v12Tenant');
+                const isCloud = (type === 'customUrl' || type === 'v12Tenant' || type === 'pawRest');
                 cloudFields.style.display = isCloud ? 'block' : 'none';
                 onPremiseFields.style.display = isCloud ? 'none' : 'block';
             }
@@ -761,10 +789,7 @@ export class SettingsPanel {
 
         inpConnectionType.addEventListener('change', (e) => {
             const type = e.target.value;
-            if (type === 'customUrl') {
-                onPremiseFields.style.display = 'none';
-                cloudFields.style.display = 'block';
-            } else if (type === 'v12Tenant') {
+            if (type === 'customUrl' || type === 'v12Tenant' || type === 'pawRest') {
                 onPremiseFields.style.display = 'none';
                 cloudFields.style.display = 'block';
             } else if (type === 'singleInstance') {
@@ -804,6 +829,8 @@ export class SettingsPanel {
                 ssl: inpSsl.checked,
                 restUrl: inpRestUrl.value.trim(),
                 oauthPawUrl: inpOAuthPawUrl.value.trim(),
+                pawIgnoreCertificateErrors: inpPawIgnoreCertificateErrors.checked,
+                pawCaCertificatePath: inpPawCaCertificatePath.value.trim(),
                 timeoutMs: parseInt(inpTimeout.value.trim(), 10) || 15000
             };
             resultEl.style.display = 'block';
@@ -828,12 +855,22 @@ export class SettingsPanel {
                 oauthClientId: inpOAuthClientId.value.trim(),
                 oauthRedirectPort: parseInt(inpOAuthRedirectPort.value.trim(), 10) || 53173,
                 oauthDatabase: inpOAuthDatabase.value.trim(),
+                pawDatabases: inpPawDatabases.value.split(',').map(function(name){ return name.trim(); }).filter(Boolean),
+                pawAdminHostUrl: inpPawAdminHostUrl.value.trim(),
+                pawCaCertificatePath: inpPawCaCertificatePath.value.trim(),
+                pawIgnoreCertificateErrors: inpPawIgnoreCertificateErrors.checked,
                 timeout: parseInt(inpTimeout.value.trim(), 10) || 15000,
                 folder: inpFolder.value.trim(),
                 storeFilesLocally: document.getElementById('inpStoreLocally').checked,
                 pullOnConnect: document.getElementById('inpPullOnConnect').value,
                 scope: document.getElementById('inpScope').value
             };
+            if (formData.connectionType !== 'pawRest') {
+                formData.pawDatabases = [];
+                formData.pawAdminHostUrl = '';
+                formData.pawCaCertificatePath = '';
+                formData.pawIgnoreCertificateErrors = false;
+            }
 
             // A folder is only required when files are stored locally; browse-only
             // connections default it to the environment name for internal paths.
@@ -851,7 +888,11 @@ export class SettingsPanel {
             if ((formData.connectionType === 'customUrl' || formData.connectionType === 'v12Tenant') && !formData.restUrl && formData.authMethod !== 'OAuth') {
                 missing.push({ el: inpRestUrl, label: 'Base REST API URL' });
             }
-            if (formData.authMethod === 'OAuth') {
+            if (formData.connectionType === 'pawRest') {
+                if (!formData.oauthPawUrl) { missing.push({ el: inpOAuthPawUrl, label: 'PAW Base URL' }); }
+                if (!formData.oauthClientId) { missing.push({ el: inpOAuthClientId, label: 'OAuth Client ID' }); }
+            }
+            if (formData.authMethod === 'OAuth' && formData.connectionType !== 'pawRest') {
                 if (!formData.oauthPawUrl) { missing.push({ el: inpOAuthPawUrl, label: 'PAW Base URL' }); }
                 if (!formData.oauthClientId) { missing.push({ el: inpOAuthClientId, label: 'OAuth Client ID' }); }
             }
@@ -904,9 +945,9 @@ export class SettingsPanel {
                 const tr = document.createElement('tr');
                 tr.innerHTML = \`
                     <td><strong>\${escapeHtml(env.name)}</strong><br><small>\${escapeHtml(env.description || '')}</small></td>
-                    <td>\${escapeHtml(env.adminHost || (env.connectionType === 'customUrl' ? 'Cloud Configured' : (env.connectionType === 'v12Tenant' ? 'v12 Tenant' : '')))}</td>
-                    <td>\${env.port || ((env.connectionType === 'customUrl' || env.connectionType === 'v12Tenant') ? '-' : '')}</td>
-                    <td>\${(env.connectionType === 'customUrl' || env.connectionType === 'v12Tenant') ? '✅' : (env.ssl ? '✅' : '❌')}</td>
+                    <td>\${escapeHtml(env.connectionType === 'pawRest' ? (env.oauthPawUrl || 'PAW REST') : (env.adminHost || (env.connectionType === 'customUrl' ? 'Cloud Configured' : (env.connectionType === 'v12Tenant' ? 'v12 Tenant' : ''))))}</td>
+                    <td>\${env.port || ((env.connectionType === 'customUrl' || env.connectionType === 'v12Tenant' || env.connectionType === 'pawRest') ? '-' : '')}</td>
+                    <td>\${env.connectionType === 'pawRest' ? (env.pawIgnoreCertificateErrors ? '⚠️ Bypass' : '✅ Strict') : ((env.connectionType === 'customUrl' || env.connectionType === 'v12Tenant') ? '✅' : (env.ssl ? '✅' : '❌'))}</td>
                     <td>\${escapeHtml(env.folder)}</td>
                     <td>\${env.storeFilesLocally === false ? '❌ Off' : '✅ On'}</td>
                     <td>\${scopeLabel}</td>
@@ -965,6 +1006,10 @@ export class SettingsPanel {
             inpOAuthClientSecret.value = "";
             inpOAuthRedirectPort.value = env.oauthRedirectPort || 53173;
             inpOAuthDatabase.value = env.oauthDatabase || "";
+            inpPawDatabases.value = (env.pawDatabases || []).join(', ');
+            inpPawAdminHostUrl.value = env.pawAdminHostUrl || "";
+            inpPawCaCertificatePath.value = env.pawCaCertificatePath || "";
+            inpPawIgnoreCertificateErrors.checked = env.pawIgnoreCertificateErrors === true;
             oauthSecretHint.innerText = "";
             if (env.authMethod === 'OAuth') {
                 vscode.postMessage({ command: 'checkOAuthSecret', envName: env.name });

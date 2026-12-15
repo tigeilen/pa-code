@@ -1,8 +1,7 @@
 import * as vscode from 'vscode';
 import * as http from 'http';
 import * as crypto from 'crypto';
-import axios from 'axios';
-import * as https from 'https';
+import { formatPawRequestError, pawRequest, PawConnectionSecurity } from './PawHttpClient';
 
 export interface PawOAuthToken {
     accessToken: string;
@@ -11,12 +10,35 @@ export interface PawOAuthToken {
     refreshToken?: string;
 }
 
-export interface PawOAuthOptions {
+export interface PawOAuthOptions extends PawConnectionSecurity {
     pawBaseUrl: string;       // e.g. https://<paw-host>
     clientId: string;
     clientSecret?: string;
     redirectPort?: number;    // default 53173
     scope?: string;           // default v0userContext
+    usePkce?: boolean;
+}
+
+export interface PawPkcePair {
+    verifier: string;
+    challenge: string;
+}
+
+function base64Url(value: Buffer): string {
+    return value.toString('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+}
+
+export function createPawPkceChallenge(verifier: string): string {
+    return base64Url(crypto.createHash('sha256').update(verifier, 'ascii').digest());
+}
+
+export function createPawPkcePair(randomBytes: (size: number) => Buffer = crypto.randomBytes): PawPkcePair {
+    const verifier = base64Url(randomBytes(64));
+    const challenge = createPawPkceChallenge(verifier);
+    return { verifier, challenge };
 }
 
 /**
@@ -27,7 +49,6 @@ export interface PawOAuthOptions {
 export class PawOAuthService {
     private static readonly DEFAULT_PORT = 53173;
     private static readonly DEFAULT_SCOPE = 'v0userContext';
-    private static readonly httpsAgent = new https.Agent({ rejectUnauthorized: false });
 
     /** Runs the full authorization code flow and returns a bearer token. */
     public static async authenticate(opts: PawOAuthOptions): Promise<PawOAuthToken> {
@@ -39,17 +60,22 @@ export class PawOAuthService {
         const scope = opts.scope || PawOAuthService.DEFAULT_SCOPE;
         const redirectUri = `http://127.0.0.1:${port}/callback`;
         const state = crypto.randomBytes(16).toString('hex');
+        const pkce = opts.usePkce ? createPawPkcePair() : undefined;
 
         // 1. Wait for the authorization code on a local loopback server
         const codePromise = PawOAuthService.listenForCode(port, state);
 
         // 2. Open the authorization URL in the external browser
-        const authUrl = `${pawBaseUrl}/oauth2/authorize`
+        let authUrl = `${pawBaseUrl}/oauth2/authorize`
             + `?response_type=code`
             + `&client_id=${encodeURIComponent(opts.clientId)}`
             + `&redirect_uri=${encodeURIComponent(redirectUri)}`
             + `&scope=${encodeURIComponent(scope)}`
             + `&state=${encodeURIComponent(state)}`;
+        if (pkce) {
+            authUrl += `&code_challenge=${encodeURIComponent(pkce.challenge)}`
+                + `&code_challenge_method=S256`;
+        }
         await vscode.env.openExternal(vscode.Uri.parse(authUrl));
 
         const code = await codePromise;
@@ -61,11 +87,18 @@ export class PawOAuthService {
         body.set('code', code);
         body.set('redirect_uri', redirectUri);
         body.set('client_id', opts.clientId);
-        if (opts.clientSecret) body.set('client_secret', opts.clientSecret);
+        if (pkce) {
+            body.set('code_verifier', pkce.verifier);
+        }
+        if (opts.clientSecret) {
+            body.set('client_secret', opts.clientSecret);
+        }
 
         try {
-            const resp = await axios.post(tokenUrl, body.toString(), {
-                httpsAgent: PawOAuthService.httpsAgent,
+            const resp = await pawRequest(opts, {
+                url: tokenUrl,
+                method: 'POST',
+                data: body.toString(),
                 headers: {
                     'Content-Type': 'application/x-www-form-urlencoded',
                     'Accept': 'application/json'
@@ -83,8 +116,7 @@ export class PawOAuthService {
                 refreshToken: data.refresh_token
             };
         } catch (error: any) {
-            const detail = error.response?.data?.error_description || error.response?.data?.error || error.message;
-            throw new Error(`OAuth token exchange failed: ${detail}`);
+            throw formatPawRequestError('OAuth token exchange failed', error);
         }
     }
 
@@ -112,8 +144,10 @@ export class PawOAuthService {
         if (opts.scope) body.set('scope', opts.scope);
 
         try {
-            const resp = await axios.post(tokenUrl, body.toString(), {
-                httpsAgent: PawOAuthService.httpsAgent,
+            const resp = await pawRequest(opts, {
+                url: tokenUrl,
+                method: 'POST',
+                data: body.toString(),
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Accept': 'application/json' },
                 timeout: 30000
             });
@@ -129,8 +163,7 @@ export class PawOAuthService {
                 refreshToken: data.refresh_token || refreshToken
             };
         } catch (error: any) {
-            const detail = error.response?.data?.error_description || error.response?.data?.error || error.message;
-            throw new Error(`OAuth token refresh failed: ${detail}`);
+            throw formatPawRequestError('OAuth token refresh failed', error);
         }
     }
 
@@ -183,10 +216,15 @@ export class PawOAuthService {
     }
 
     private static resultPage(title: string, message: string): string {
-        return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
+        const escape = (value: string) => value.replace(/[&<>"']/g, character => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        })[character] || character);
+        const safeTitle = escape(title);
+        const safeMessage = escape(message);
+        return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safeTitle}</title>
 <style>body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#1e1e1e;color:#ddd;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
 .card{text-align:center;padding:32px 40px;border:1px solid #333;border-radius:10px;background:#252526}
 h1{font-size:20px;margin:0 0 8px}p{color:#aaa;margin:0}</style></head>
-<body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`;
+<body><div class="card"><h1>${safeTitle}</h1><p>${safeMessage}</p></div></body></html>`;
     }
 }

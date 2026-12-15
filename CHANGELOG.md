@@ -6,6 +6,11 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+### Features
+- **Planning Analytics Workspace REST connection and Feature Center.** A dedicated PAW REST connection type signs in with OAuth, discovers PAW-connected TM1 databases, and routes normal TM1 operations through `/<paw>/api/v1/tm1/<database>/api/v1`. Its guided Feature Center provides separate pages and validated actions for health, database lifecycle and backups, Content assets and permissions, users, groups, roles, environments and quota. Responses can be inspected as tables or JSON and exported; destructive operations require confirmation. An Advanced API Explorer remains available for documented same-host `/api/v1` requests.
+- **In-product PAW OAuth setup guidance.** The connection wizard and README now explain the required `v0userContext` scope, loopback callback URL, PAW base URL, client credentials, secure secret storage and optional database fallback.
+- **PAW REST security and compatibility hardening.** The new PAW connection validates certificates by default, supports an optional internal CA or explicit development-only certificate bypass, uses OAuth Authorization Code with PKCE S256, probes supported PAW API families, disables unavailable Feature Center actions, and falls back from PAW database discovery to an optional Admin Host, manual database list, or fixed database. These settings apply only to the PAW REST connection type.
+
 ## [3.10.1] - 2026-12-07
 
 ### Changed
