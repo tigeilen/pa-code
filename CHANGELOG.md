@@ -4,7 +4,7 @@ All notable changes to the "pa-code" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [3.11.0] - 2026-12-15
 
 ### Features
 - **Planning Analytics Workspace REST connection and Feature Center.** A dedicated PAW REST connection type signs in with OAuth, discovers PAW-connected TM1 databases, and routes normal TM1 operations through `/<paw>/api/v1/tm1/<database>/api/v1`. Its guided Feature Center provides separate pages and validated actions for health, database lifecycle and backups, Content assets and permissions, users, groups, roles, environments and quota. Responses can be inspected as tables or JSON and exported; destructive operations require confirmation. An Advanced API Explorer remains available for documented same-host `/api/v1` requests.
@@ -14,6 +14,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ### Fixes
 - **PAW SaaS availability no longer reports false 404 health errors.** The Feature Center no longer calls the undocumented `/api/v1/Ping` and `/api/v1/health` routes. Its PAW API availability indicator is derived from the documented API families instead, while TM1 discovery and content capability checks remain directly executable.
+
+## [Unreleased]
 
 ## [3.10.1] - 2026-12-07
 
