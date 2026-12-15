@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
  *  - 'panel': a short-lived webview beside the editor with floating balloons.
  */
 export class CelebrationPanel {
-    public static readonly CHRISTMAS_PROGRESS_INTERVAL_MS = 2000;
+    public static readonly CHRISTMAS_PROGRESS_INTERVAL_MS = 3000;
 
     private static christmasEnabled(): boolean {
         return vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true);
