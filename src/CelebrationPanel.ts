@@ -8,11 +8,20 @@ import * as vscode from 'vscode';
  *  - 'panel': a short-lived webview beside the editor with floating balloons.
  */
 export class CelebrationPanel {
+    private static christmasEnabled(): boolean {
+        return vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true);
+    }
+
     public static celebrateProcessSuccess(processName?: string, timeStr?: string): void {
         const style = vscode.workspace.getConfiguration('pa-code').get<string>('delight.celebrationStyle', 'balloons');
-        if (style === 'panel') { CelebrationPanel.balloons(); return; }
-        const frames = style === 'fireworks' ? CelebrationPanel.FIREWORKS : CelebrationPanel.BALLOONS;
-        CelebrationPanel.toast(frames, processName, timeStr);
+        if (!CelebrationPanel.christmasEnabled()) {
+            if (style === 'panel') { CelebrationPanel.balloons(); return; }
+            const frames = style === 'fireworks' ? CelebrationPanel.FIREWORKS : CelebrationPanel.BALLOONS;
+            CelebrationPanel.toast(frames, processName, timeStr);
+            return;
+        }
+        const frames = CelebrationPanel.CHRISTMAS_FRAMES;
+        CelebrationPanel.toast(frames, processName, timeStr, true);
     }
 
     /** Success message text; a random cheerful phrase when delight.funMessages is on. */
@@ -21,10 +30,21 @@ export class CelebrationPanel {
         const timeSuffix = timeStr ? ` \u00b7 ${timeStr}` : '';
         const fun = vscode.workspace.getConfiguration('pa-code').get<boolean>('delight.funMessages', true);
         if (fun) {
-            const phrases = ['\uD83C\uDFAF Nailed it!', '\u2728 Clean run!', '\uD83D\uDCA5 Boom!', '\uD83D\uDE80 Shipped it!', '\uD83E\uDDC8 Smooth as butter!', '\uD83C\uDFC6 Flawless!', '\uD83D\uDD25 Crushed it!', '\uD83C\uDFAC That\u2019s a wrap!', '\uD83D\uDC4F Well done!', '\u26A1 Lightning fast!'];
+            const holidayPhrases = [
+                '\uD83C\uDF81 Merry modeling!',
+                '\uD83C\uDF84 Holiday magic!',
+                '\uD83C\uDF85 Festive success!',
+                '\uD83C\uDF6F Sugar and spice — clean run!',
+                '\u2705 Sleigh run complete!',
+                '\uD83C\uDF85\uFE0F Wrapped and ready!',
+                '\u26C4 Winter wonders achieved!',
+                '\uD83C\uDF81 Christmas miracle: it worked!'
+            ];
+            const standardPhrases = ['\uD83C\uDFAF Nailed it!', '\u2728 Clean run!', '\uD83D\uDCA5 Boom!', '\uD83D\uDE80 Shipped it!', '\uD83E\uDDC8 Smooth as butter!', '\uD83C\uDFC6 Flawless!', '\uD83D\uDD25 Crushed it!', '\uD83C\uDFAC That\u2019s a wrap!', '\uD83D\uDC4F Well done!', '\u26A1 Lightning fast!'];
+            const phrases = CelebrationPanel.christmasEnabled() ? holidayPhrases : standardPhrases;
             return `${phrases[Math.floor(Math.random() * phrases.length)]}${nameStr}${timeSuffix}`;
         }
-        return `\uD83C\uDF89 Success!${nameStr}${timeSuffix}`;
+        return `${CelebrationPanel.christmasEnabled() ? '🎄' : '🎉'} Success!${nameStr}${timeSuffix}`;
     }
 
     /** First-connect-of-the-day greeting (delight.dailyGreeting), shown at most once per day. */
@@ -36,8 +56,11 @@ export class CelebrationPanel {
         context.globalState.update(key, today);
         const h = new Date().getHours();
         const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-        const emoji = h < 12 ? '\u2600\uFE0F' : h < 18 ? '\uD83C\uDF24\uFE0F' : '\uD83C\uDF19';
-        vscode.window.showInformationMessage(`${emoji} ${part}! Welcome back to PA-Code \u2014 first connect of the day. Happy modeling!`);
+        const emoji = CelebrationPanel.christmasEnabled() ? (h < 12 ? '☀️' : h < 18 ? '❄️' : '🌙') : (h < 12 ? '\u2600\uFE0F' : h < 18 ? '\uD83C\uDF24\uFE0F' : '\uD83C\uDF19');
+        const message = CelebrationPanel.christmasEnabled()
+            ? `${emoji} ${part}! Welcome back to PA-Code — the Christmas Edition is glowing. May your cubes be merry and your rules be bright!`
+            : `${emoji} ${part}! Welcome back to PA-Code — first connect of the day. Happy modeling!`;
+        vscode.window.showInformationMessage(message);
     }
 
     // --------------------------------------------------------------- toast styles
@@ -54,23 +77,23 @@ export class CelebrationPanel {
         '\uD83D\uDE80\uD83D\uDE80\uD83D\uDE80',
         '\u2728 \uD83C\uDF86 \u2728'
     ];
+    private static readonly CHRISTMAS_FRAMES = ['🎄', '🎁', '❄️', '✨', '🎅', '🎄 🎁 ❄️'];
 
     /** Short animated toast (balloons or fireworks). The frame animation always
      *  takes the same total time regardless of frame count; when it finishes a
      *  persistent success message appears, both linger together, then the
      *  animated toast closes and the success message stays. */
-    private static toast(frames: string[], processName?: string, timeStr?: string): void {
+    private static toast(frames: string[], processName?: string, timeStr?: string, christmas = false): void {
         const totalMs = 1200;
         const perFrame = Math.max(150, Math.round(totalMs / frames.length));
         const holdMs = 3200;
         const endFrame = frames[frames.length - 1];
         const wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
         vscode.window.withProgress(
-            { location: vscode.ProgressLocation.Notification, cancellable: false, title: '\uD83C\uDF89 Process succeeded' },
+            { location: vscode.ProgressLocation.Notification, cancellable: false, title: christmas ? '🎄 Christmas Edition' : '🎉 Process succeeded' },
             async (progress) => {
                 for (const f of frames) { progress.report({ message: f }); await wait(perFrame); }
                 progress.report({ message: endFrame });
-                // Animation done -> now the success toast appears; both then linger.
                 vscode.window.showInformationMessage(CelebrationPanel.successMessage(processName, timeStr));
                 await wait(holdMs);
             }

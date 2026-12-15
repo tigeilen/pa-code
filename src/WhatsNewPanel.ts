@@ -21,16 +21,26 @@ export class WhatsNewPanel {
 
     /** Opens the What's New page unconditionally (used by the command). */
     public static show(version: string) {
+        const christmasEnabled = vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true);
         const panel = vscode.window.createWebviewPanel(
             'paCodeWhatsNew',
-            `What's New in PA-Code ${version}`,
+            christmasEnabled ? 'PA-Code Christmas Edition' : `What's New in PA-Code ${version}`,
             vscode.ViewColumn.One,
             { enableScripts: true, retainContextWhenHidden: true }
         );
-        panel.webview.html = WhatsNewPanel.html(version);
+        panel.webview.html = WhatsNewPanel.html(version, christmasEnabled);
     }
 
-    private static html(version: string): string {
+    private static html(version: string, christmasEnabled: boolean): string {
+        const heading = christmasEnabled ? 'PA-Code wishes you and your family a Merry Christmas and a Happy New Year' : `What's New in PA-Code ${version}`;
+        const holidayTheme = christmasEnabled ? `
+        .snow { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+        .flake { position:absolute; top:-20px; width:8px; height:8px; border-radius:50%; background:rgba(255,255,255,.9); animation: fall linear infinite; }
+        @keyframes fall { 0% { transform: translateY(0px) scale(.8); opacity:0; } 10% { opacity:1; } 100% { transform: translateY(110vh) scale(1.2); opacity:0; } }
+        .hero .festive { color:#f8d57e; text-shadow: 0 0 20px rgba(250, 204, 53, .4); }
+        .card.feature { border-color: #d64545; box-shadow: 0 0 0 1px rgba(214,69,69,.7) inset; }
+        .card .sub { color: #f8d57e; }
+        ` : '';
         return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,6 +48,7 @@ export class WhatsNewPanel {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; script-src 'unsafe-inline';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
+${holidayTheme}
 :root {
     --fg: var(--vscode-foreground);
     --bg: var(--vscode-editor-background);
@@ -77,6 +88,7 @@ code { background: rgba(127,127,127,0.18); padding:1px 5px; border-radius:4px; f
 </style>
 </head>
 <body>
+${christmasEnabled ? '<div class="snow" id="snow"></div>' : ''}
 <div class="topbar">
     <button class="navbtn" id="prev" title="Previous version">&lsaquo;</button>
     <div class="dots" id="dots"></div>
@@ -89,9 +101,9 @@ code { background: rgba(127,127,127,0.18); padding:1px 5px; border-radius:4px; f
         <section class="slide">
             <div class="wrap">
                 <div class="hero">
-                    <span class="pill">VERSION 3.1.0</span>
-                    <h1>PAW-Style Data Modeling</h1>
-                    <p>A full Data Model Explorer with a Subset Editor and a Cube Viewer — right inside VS Code.</p>
+                    <span class="pill">${christmasEnabled ? 'CHRISTMAS EDITION' : 'VERSION 3.1.0'}</span>
+                    <h1 class="${christmasEnabled ? 'festive' : ''}">${christmasEnabled ? '🎄 PA-Code wishes you a Merry Christmas' : 'PAW-Style Data Modeling'}</h1>
+                    <p>${christmasEnabled ? 'May your TM1 models be merry, your data festive, and your new year bright.' : 'A full Data Model Explorer with a Subset Editor and a Cube Viewer — right inside VS Code.'}</p>
                 </div>
                 <div class="card">
                     <h2><span class="emoji">🌳</span> Data Model Explorer</h2>
@@ -714,6 +726,18 @@ code { background: rgba(127,127,127,0.18); padding:1px 5px; border-radius:4px; f
         if (e.key === 'ArrowLeft') { go(idx - 1); }
         else if (e.key === 'ArrowRight') { go(idx + 1); }
     });
+    if (document.getElementById('snow')) {
+        var snow = document.getElementById('snow');
+        for (var s = 0; s < 28; s++) {
+            var flake = document.createElement('span');
+            flake.className = 'flake';
+            flake.style.left = (Math.random() * 100) + '%';
+            flake.style.animationDuration = (8 + Math.random() * 9) + 's';
+            flake.style.animationDelay = (Math.random() * 4) + 's';
+            flake.style.opacity = (0.3 + Math.random() * 0.7).toString();
+            snow.appendChild(flake);
+        }
+    }
     render();
 })();
 </script>

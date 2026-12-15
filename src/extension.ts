@@ -1481,9 +1481,15 @@ export function activate(context: vscode.ExtensionContext) {
                             : vscode.window.showInformationMessage(`${base}${messageStr}`));
                     }
                 } else if (statusCode === "HasMinorErrors" || statusCode === "CompletedWithMessages") {
-                    vscode.window.showWarningMessage(`Process '${processName}' completed with warnings (${timeStr}, Status: ${statusCode}).${messageStr}`);
+                    const festiveWarning = vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true)
+                        ? `🎄 Process '${processName}' completed with a few festive detours (${timeStr}, Status: ${statusCode}).${messageStr} A fresh run should smooth things out.`
+                        : `Process '${processName}' completed with warnings (${timeStr}, Status: ${statusCode}).${messageStr}`;
+                    vscode.window.showWarningMessage(festiveWarning);
                 } else {
-                    vscode.window.showErrorMessage(`Process '${processName}' failed (${timeStr}, Status: ${statusCode}).${messageStr}`);
+                    const festiveFailure = vscode.workspace.getConfiguration('pa-code').get<boolean>('christmasEdition.enabled', true)
+                        ? `🎁 Process '${processName}' took a wrong turn (${timeStr}, Status: ${statusCode}).${messageStr} Don't worry — the next run is another chance for a merry success.`
+                        : `Process '${processName}' failed (${timeStr}, Status: ${statusCode}).${messageStr}`;
+                    vscode.window.showErrorMessage(festiveFailure);
                 }
 
                 if (logFilePath && !ok) {

@@ -882,6 +882,11 @@
           "default": false,
           "description": "For CAM Browser SSO, ignore TLS certificate errors in the login browser. Off by default for security. Enable only for trusted test or self-signed environments that require it."
         },
+        "pa-code.christmasEdition.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the Christmas Edition: festive process celebrations, holiday status messages, a seasonal What's New animation and cheerful winter wording across the UI. Turn this off to return to the standard PA-Code experience."
+        },
         "pa-code.delight.celebrateProcessSuccess": {
           "type": "boolean",
           "default": false,
